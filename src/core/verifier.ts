@@ -46,6 +46,14 @@ function findFirstMismatch(
   return null;
 }
 
+function safeLabel(v: unknown): string {
+  if (typeof v === "string") return v;
+  if (typeof v === "number" || typeof v === "boolean") return String(v);
+  if (v === null) return "null";
+  if (v === undefined) return "undefined";
+  return typeof v;
+}
+
 export function verifyCertificate(raw: unknown): VerificationReport {
   const t0 = performance.now();
   const failEarly = (
@@ -57,15 +65,15 @@ export function verifyCertificate(raw: unknown): VerificationReport {
     ok: false,
     schemaVersion:
       typeof raw === "object" && raw !== null && "schemaVersion" in raw
-        ? String((raw as { schemaVersion?: unknown }).schemaVersion)
+        ? safeLabel((raw as { schemaVersion?: unknown }).schemaVersion)
         : "unknown",
     certificateType:
       typeof raw === "object" && raw !== null && "certificateType" in raw
-        ? String((raw as { certificateType?: unknown }).certificateType)
+        ? safeLabel((raw as { certificateType?: unknown }).certificateType)
         : "unknown",
     caseId:
       typeof raw === "object" && raw !== null && "caseId" in raw
-        ? String((raw as { caseId?: unknown }).caseId)
+        ? safeLabel((raw as { caseId?: unknown }).caseId)
         : "unknown",
     arithmeticReplay: "FAIL",
     slotIntegrity: "FAIL",
@@ -75,24 +83,24 @@ export function verifyCertificate(raw: unknown): VerificationReport {
     notes: [reason],
   });
 
-  if (!raw || typeof raw !== "object") {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return failEarly("Certificate payload must be a JSON object");
   }
   const cert = raw as Partial<CoFlowCertificate>;
   if (cert.schemaVersion !== CERTIFICATE_SCHEMA_VERSION) {
     return failEarly(
-      `Unsupported schemaVersion: ${String(cert.schemaVersion)}`,
+      `Unsupported schemaVersion: ${safeLabel(cert.schemaVersion)}`,
       "schemaVersion",
       CERTIFICATE_SCHEMA_VERSION,
-      cert.schemaVersion
+      safeLabel(cert.schemaVersion)
     );
   }
   if (cert.engineVersion !== ENGINE_VERSION) {
     return failEarly(
-      `Unsupported engineVersion: ${String(cert.engineVersion)} (verifier supports ${ENGINE_VERSION})`,
+      `Unsupported engineVersion: ${safeLabel(cert.engineVersion)} (verifier supports ${ENGINE_VERSION})`,
       "engineVersion",
       ENGINE_VERSION,
-      cert.engineVersion
+      safeLabel(cert.engineVersion)
     );
   }
   if (
@@ -100,10 +108,39 @@ export function verifyCertificate(raw: unknown): VerificationReport {
     cert.certificateType !== "COLIQUIDITY_ALIGNMENT"
   ) {
     return failEarly(
-      `Unsupported certificateType: ${String(cert.certificateType)}`,
+      `Unsupported certificateType: ${safeLabel(cert.certificateType)}`,
       "certificateType",
       "BATCH_COLLISION | COLIQUIDITY_ALIGNMENT",
-      cert.certificateType
+      safeLabel(cert.certificateType)
+    );
+  }
+  if (
+    typeof cert.caseId !== "string" ||
+    cert.caseId.trim() === "" ||
+    typeof cert.title !== "string" ||
+    cert.title.trim() === "" ||
+    typeof cert.capturedAt !== "string"
+  ) {
+    return failEarly(
+      "Certificate envelope is missing required caseId, title, or capturedAt string fields",
+      "envelope"
+    );
+  }
+  const attr = cert.attribution as unknown;
+  if (
+    !attr ||
+    typeof attr !== "object" ||
+    Array.isArray(attr) ||
+    typeof (attr as Record<string, unknown>).provider !== "string" ||
+    typeof (attr as Record<string, unknown>).label !== "string" ||
+    typeof (attr as Record<string, unknown>).url !== "string" ||
+    ((attr as Record<string, unknown>).mode !== "HISTORICAL_REPLAY" &&
+      (attr as Record<string, unknown>).mode !== "LIVE_CHECK") ||
+    typeof (attr as Record<string, unknown>).disclaimer !== "string"
+  ) {
+    return failEarly(
+      "Certificate is missing required attribution block",
+      "attribution"
     );
   }
   if (!cert.inputs || !cert.claimedResult) {

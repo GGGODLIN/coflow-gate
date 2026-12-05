@@ -33,7 +33,16 @@ for (const fileArg of args) {
     continue;
   }
 
-  const report = verifyCertificate(parsed);
+  let report;
+  try {
+    report = verifyCertificate(parsed);
+  } catch (err) {
+    console.error(
+      `ARITHMETIC_REPLAY=FAIL | ${path.basename(fileArg)} | unexpected error: ${err instanceof Error ? err.message : String(err)}`
+    );
+    failures += 1;
+    continue;
+  }
   const label = report.ok ? "ARITHMETIC_REPLAY=PASS" : "ARITHMETIC_REPLAY=FAIL";
   console.log(
     `${label} | ${path.basename(fileArg)} | type=${report.certificateType} | schema=${report.schemaVersion} | slot=${report.slotIntegrity} | coverage=${report.coverageAudit} | ${report.elapsedMs.toFixed(2)}ms`

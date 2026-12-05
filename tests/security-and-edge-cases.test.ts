@@ -366,7 +366,7 @@ describe("exact BigInt boundary, security & regression suite", () => {
     const mintA = "2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv";
     const mintB = "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN";
     // Create 8 windows: total A = total B = 100,000,000,000 micro-USD; paired = 84,999,900,000 micro-USD (84.9999%)
-    // Window 0: A=849,999,000, B=849,999,000; Window 1: A=150,001,000, B=0; Window 2: A=0, B=150,001,000
+    // Window 0: A=84,999,900,000, B=84,999,900,000; Window 1: A=15,001,000,000, B=0; Window 2: A=0, B=15,001,000,000
     const res = evaluateCoLiquidityGate({
       legA: {
         mint: mintA, symbol: "PENGU", poolAddress: "PA", poolName: "PENGU/USDC", dex: "orca",
@@ -656,5 +656,48 @@ describe("exact BigInt boundary, security & regression suite", () => {
     await Promise.all(loaders);
     expect(peakInflight).toBeLessThanOrEqual(3);
     expect(cache.size).toBeLessThanOrEqual(3);
+  });
+
+  it("rejects missing attribution envelope and non-string engineVersion safely, and prevents saturated cache stale overwrites", async () => {
+    const inputs = makeExactBoundaryInputs("9900000");
+    const noAttr = {
+      schemaVersion: CERTIFICATE_SCHEMA_VERSION,
+      engineVersion: ENGINE_VERSION,
+      certificateType: "BATCH_COLLISION",
+      caseId: "no-attr",
+      title: "Missing attribution",
+      capturedAt: "2026-12-06T00:00:00Z",
+      inputs,
+      claimedResult: evaluateBatchGate(inputs),
+    };
+    const rNoAttr = verifyCertificate(noAttr);
+    expect(rNoAttr.ok).toBe(false);
+    expect(rNoAttr.firstMismatch?.field).toBe("attribution");
+
+    const badEngineObj = { ...noAttr, engineVersion: Object.create(null) };
+    const rBadEngine = verifyCertificate(badEngineObj);
+    expect(rBadEngine.ok).toBe(false);
+    expect(rBadEngine.firstMismatch?.field).toBe("engineVersion");
+
+    // Saturated overflow request finishing late must NOT overwrite a newer cached value
+    const cache = new CoalescedTtlCache(1);
+    let releaseBlocker!: () => void;
+    const blocker = cache.getOrRun("slot-0", 60_000, () => new Promise<string>((r) => {
+      releaseBlocker = () => r("blocker");
+    }));
+    let releaseSlowOverflow!: () => void;
+    const slowOverflow = cache.getOrRun("target", 60_000, () => new Promise<string>((r) => {
+      releaseSlowOverflow = () => r("stale-old");
+    }));
+    releaseBlocker();
+    await blocker;
+    // Now cache has free inflight slot -> fresh request caches "fresh-new"
+    const fresh = await cache.getOrRun("target", 60_000, async () => "fresh-new");
+    expect(fresh).toBe("fresh-new");
+    // Now stale saturated overflow finishes late
+    releaseSlowOverflow();
+    expect(await slowOverflow).toBe("stale-old");
+    // Cache must STILL serve "fresh-new", not "stale-old"
+    expect(await cache.getOrRun("target", 60_000, async () => "should-not-run")).toBe("fresh-new");
   });
 });

@@ -33,7 +33,7 @@ cd coflow-gate
 npm install
 cp .env.example .env    # Optional: runs out-of-the-box with zero API keys
 
-# 1. Run deterministic unit, boundary & tamper-detection tests (34 tests, <1s)
+# 1. Run deterministic unit, boundary & tamper-detection tests (35 tests, <1s)
 npm test
 
 # 2. Offline zero-API-key verification of all 3 real Solana Mainnet Proof Certificates
@@ -112,7 +112,7 @@ data/recorded/             # 3 real Solana Mainnet proof certificates (verified 
 scripts/
   verify-cert.ts           # Zero-API-key offline CLI verifier
   capture-fixtures.ts      # Live Mainnet capture script using the exact runtime adapters
-tests/                     # 34 deterministic Vitest unit, boundary, route-guard & tamper-detection tests
+tests/                     # 35 deterministic Vitest unit, boundary, route-guard & tamper-detection tests
 ```
 
 ---
