@@ -1,0 +1,226 @@
+{
+  "schemaVersion": "1.0.0",
+  "engineVersion": "coflow-gate/1.0.0",
+  "certificateType": "BATCH_COLLISION",
+  "caseId": "trump-usdc-batch-collision",
+  "title": "TRUMP -> USDC Same-Slot Batch Collision",
+  "capturedAt": "2026-12-05T17:00:27.174Z",
+  "attribution": {
+    "provider": "CoinGecko",
+    "label": "Data provided by CoinGecko",
+    "url": "https://www.coingecko.com/en/api",
+    "mode": "HISTORICAL_REPLAY",
+    "disclaimer": "Historical mainnet snapshot for deterministic verification and hackathon review; not live execution advice."
+  },
+  "inputs": {
+    "token": {
+      "mint": "6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN",
+      "symbol": "TRUMP",
+      "decimals": 6,
+      "tokenProgram": "spl-token",
+      "transferFeeBps": null,
+      "transferFeeMaxAtomic": null,
+      "verifiedAtSlot": 477853423,
+      "rpcEndpoint": "https://api.mainnet-beta.solana.com"
+    },
+    "quoteToken": {
+      "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "symbol": "USDC",
+      "decimals": 6
+    },
+    "order1Atomic": "104800857411",
+    "order2Atomic": "104800857411",
+    "policy": {
+      "maxBatchPenaltyBps": 100,
+      "maxRefDiscountBps": 300,
+      "boundaryInclusive": true
+    },
+    "refPrice": {
+      "priceMicroUsd": "715643",
+      "sourceTier": "geckoterminal-public",
+      "endpoint": "/simple/networks/solana/token_price/{addresses}",
+      "fetchedAt": "2026-12-05T17:00:26.525Z",
+      "upstreamLastUpdatedAt": null,
+      "stale": false
+    },
+    "quote1": {
+      "host": "api.jup.ag/swap/v1/quote",
+      "swapMode": "ExactIn",
+      "inputMint": "6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN",
+      "outputMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "inAmount": "104800857411",
+      "outAmount": "72716202261",
+      "priceImpactPct": "0.0270437431311145255044739653",
+      "contextSlot": 477853435,
+      "fetchedAt": "2026-12-05T17:00:27.072Z",
+      "routePlan": [
+        {
+          "ammKey": "3C5YE97HADPDxZehYq9Cis8AXr9aNyrUsczKzE1nDbW9",
+          "label": "Meteora DLMM",
+          "inputMint": "6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN",
+          "outputMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "inAmount": "29344240072",
+          "outAmount": "19833242898",
+          "feeAmount": "0",
+          "feeMint": "",
+          "percent": 28
+        },
+        {
+          "ammKey": "DYWoz4WfuGpj1MMapKpHEn1TtKqUnHaKb2gdBNT5kgna",
+          "label": "Scorch",
+          "inputMint": "6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN",
+          "outputMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "inAmount": "53448437285",
+          "outAmount": "38036090000",
+          "feeAmount": "0",
+          "feeMint": "",
+          "percent": 51
+        },
+        {
+          "ammKey": "CRoTdDUM3NJGbuvB7Vr9rhmRxnSswMjnTLC1ANjhwsdq",
+          "label": "Raydium CLMM",
+          "inputMint": "6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN",
+          "outputMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "inAmount": "22008180054",
+          "outAmount": "14846869363",
+          "feeAmount": "0",
+          "feeMint": "",
+          "percent": 21
+        }
+      ]
+    },
+    "quote2": {
+      "host": "api.jup.ag/swap/v1/quote",
+      "swapMode": "ExactIn",
+      "inputMint": "6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN",
+      "outputMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "inAmount": "104800857411",
+      "outAmount": "72716202261",
+      "priceImpactPct": "0.0270437431311145255044739653",
+      "contextSlot": 477853435,
+      "fetchedAt": "2026-12-05T17:00:27.072Z",
+      "routePlan": [
+        {
+          "ammKey": "3C5YE97HADPDxZehYq9Cis8AXr9aNyrUsczKzE1nDbW9",
+          "label": "Meteora DLMM",
+          "inputMint": "6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN",
+          "outputMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "inAmount": "29344240072",
+          "outAmount": "19833242898",
+          "feeAmount": "0",
+          "feeMint": "",
+          "percent": 28
+        },
+        {
+          "ammKey": "DYWoz4WfuGpj1MMapKpHEn1TtKqUnHaKb2gdBNT5kgna",
+          "label": "Scorch",
+          "inputMint": "6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN",
+          "outputMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "inAmount": "53448437285",
+          "outAmount": "38036090000",
+          "feeAmount": "0",
+          "feeMint": "",
+          "percent": 51
+        },
+        {
+          "ammKey": "CRoTdDUM3NJGbuvB7Vr9rhmRxnSswMjnTLC1ANjhwsdq",
+          "label": "Raydium CLMM",
+          "inputMint": "6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN",
+          "outputMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "inAmount": "22008180054",
+          "outAmount": "14846869363",
+          "feeAmount": "0",
+          "feeMint": "",
+          "percent": 21
+        }
+      ]
+    },
+    "quoteCombined": {
+      "host": "api.jup.ag/swap/v1/quote",
+      "swapMode": "ExactIn",
+      "inputMint": "6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN",
+      "outputMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "inAmount": "209601714822",
+      "outAmount": "129153746086",
+      "priceImpactPct": "0.1359494758720026771200578113",
+      "contextSlot": 477853435,
+      "fetchedAt": "2026-12-05T17:00:27.073Z",
+      "routePlan": [
+        {
+          "ammKey": "3C5YE97HADPDxZehYq9Cis8AXr9aNyrUsczKzE1nDbW9",
+          "label": "Meteora DLMM",
+          "inputMint": "6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN",
+          "outputMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "inAmount": "46112377256",
+          "outAmount": "30342827880",
+          "feeAmount": "0",
+          "feeMint": "",
+          "percent": 22
+        },
+        {
+          "ammKey": "CRoTdDUM3NJGbuvB7Vr9rhmRxnSswMjnTLC1ANjhwsdq",
+          "label": "Raydium CLMM",
+          "inputMint": "6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN",
+          "outputMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "inAmount": "111088908844",
+          "outAmount": "61520132906",
+          "feeAmount": "0",
+          "feeMint": "",
+          "percent": 53
+        },
+        {
+          "ammKey": "DYWoz4WfuGpj1MMapKpHEn1TtKqUnHaKb2gdBNT5kgna",
+          "label": "Scorch",
+          "inputMint": "6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN",
+          "outputMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "inAmount": "52400428722",
+          "outAmount": "37290785300",
+          "feeAmount": "0",
+          "feeMint": "",
+          "percent": 25
+        }
+      ]
+    }
+  },
+  "claimedResult": {
+    "verdict": "FAIL",
+    "reasonCode": "BATCH_PENALTY_EXCEEDED",
+    "contextSlot": 477853435,
+    "routeAttribution": "AGGREGATED_MULTI_POOL_ROUTE",
+    "sharedAmmKeys": [
+      "3C5YE97HADPDxZehYq9Cis8AXr9aNyrUsczKzE1nDbW9",
+      "CRoTdDUM3NJGbuvB7Vr9rhmRxnSswMjnTLC1ANjhwsdq",
+      "DYWoz4WfuGpj1MMapKpHEn1TtKqUnHaKb2gdBNT5kgna"
+    ],
+    "distinctAmmKeys": [
+      "3C5YE97HADPDxZehYq9Cis8AXr9aNyrUsczKzE1nDbW9",
+      "CRoTdDUM3NJGbuvB7Vr9rhmRxnSswMjnTLC1ANjhwsdq",
+      "DYWoz4WfuGpj1MMapKpHEn1TtKqUnHaKb2gdBNT5kgna"
+    ],
+    "out1MicroUsdc": "72716202261",
+    "out2MicroUsdc": "72716202261",
+    "outSeparateSumMicroUsdc": "145432404522",
+    "outCombinedMicroUsdc": "129153746086",
+    "batchPenaltyMicroUsdc": "16278658436",
+    "batchPenaltyBps": 1119,
+    "batchPenaltyDisplayPct": "11.19%",
+    "noExtraPenaltyObserved": false,
+    "providerPriceImpactPct": {
+      "order1": "0.0270437431311145255044739653",
+      "order2": "0.0270437431311145255044739653",
+      "combined": "0.1359494758720026771200578113"
+    },
+    "refNotionalMicroUsdc": {
+      "order1": "75000000000",
+      "order2": "75000000000",
+      "combined": "150000000000"
+    },
+    "refDiscountBps": {
+      "order1": 305,
+      "order2": 305,
+      "combined": 1390
+    },
+    "collisionFlip": false,
+    "token2022FeeWarning": null
+  }
+}
