@@ -365,7 +365,7 @@ describe("exact BigInt boundary, security & regression suite", () => {
     const t0 = 1_765_000_200;
     const mintA = "2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv";
     const mintB = "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN";
-    // Create 8 windows: total A = total B = 1,000,000,000 micro-USD; paired = 849,999,000 micro-USD (84.9999%)
+    // Create 8 windows: total A = total B = 100,000,000,000 micro-USD; paired = 84,999,900,000 micro-USD (84.9999%)
     // Window 0: A=849,999,000, B=849,999,000; Window 1: A=150,001,000, B=0; Window 2: A=0, B=150,001,000
     const res = evaluateCoLiquidityGate({
       legA: {
@@ -522,6 +522,122 @@ describe("exact BigInt boundary, security & regression suite", () => {
       const meta1 = await fetchMintMetadata("Token2022TestMint111111111111111111111111111", "T22");
       expect(meta1.transferFeeUnknown).toBe(true);
       expect(meta1.transferFeeBps).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("rejects mismatched engineVersion, missing per-entry token amount, and out-of-range rounding numbers", async () => {
+    // 1. Unsupported legacy engineVersion is rejected cleanly instead of misreporting arithmetic failure
+    const inputs = makeExactBoundaryInputs("9900000");
+    const legacyCert = {
+      schemaVersion: CERTIFICATE_SCHEMA_VERSION,
+      engineVersion: "coflow-gate/1.0.0",
+      certificateType: "BATCH_COLLISION",
+      caseId: "legacy-engine",
+      title: "Legacy",
+      capturedAt: "2026-12-06T00:00:00Z",
+      attribution: {
+        provider: "CoinGecko",
+        label: "Data provided by CoinGecko",
+        url: "https://www.coingecko.com/en/api",
+        mode: "HISTORICAL_REPLAY",
+        disclaimer: "Test",
+      },
+      inputs,
+      claimedResult: evaluateBatchGate(inputs),
+    };
+    const legacyRep = verifyCertificate(legacyCert);
+    expect(legacyRep.ok).toBe(false);
+    expect(legacyRep.firstMismatch?.field).toBe("engineVersion");
+
+    // 2. Out-of-range numbers that would round into [100, 5_000_000] are rejected with 400
+    const rLow = await postBatch(
+      new Request("http://localhost/api/coflow/batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-real-ip": "10.0.2.1" },
+        body: JSON.stringify({ mint: MINT, order1Usd: 99.9999999, order2Usd: 1000 }),
+      })
+    );
+    expect(rLow.status).toBe(400);
+
+    // 3. Per-entry missing uiTokenAmount.amount returns BALANCE_DATA_UNAVAILABLE
+    const partialStub = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          result: {
+            slot: 777,
+            meta: {
+              err: null,
+              preTokenBalances: [{ accountIndex: 0, mint: MINT, uiTokenAmount: {} }],
+              postTokenBalances: [{ accountIndex: 0, mint: MINT, uiTokenAmount: { amount: "100" } }],
+            },
+          },
+        }),
+        { status: 200 }
+      )
+    );
+    vi.stubGlobal("fetch", partialStub);
+    try {
+      const rPartial = await verifySolanaTradeTransaction("sig-partial-missing-amount", MINT);
+      expect(rPartial.status).toBe("BALANCE_DATA_UNAVAILABLE");
+      expect(rPartial.mintMatched).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("recovers Token-2022 transferFeeBps on second call once getEpochInfo recovers (no negative caching)", async () => {
+    let epochOk = false;
+    const recoverStub = vi.fn(async (_url: string, init?: RequestInit) => {
+      const req = JSON.parse(String(init?.body ?? "{}")) as { method: string };
+      if (req.method === "getAccountInfo") {
+        return new Response(
+          JSON.stringify({
+            result: {
+              context: { slot: 800 },
+              value: {
+                owner: "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+                data: {
+                  parsed: {
+                    info: {
+                      decimals: 6,
+                      extensions: [
+                        {
+                          extension: "transferFeeConfig",
+                          state: {
+                            newerTransferFee: { epoch: 800, transferFeeBasisPoints: 50, maximumFee: "1000" },
+                            olderTransferFee: { epoch: 700, transferFeeBasisPoints: 25, maximumFee: "500" },
+                          },
+                        },
+                      ],
+                    },
+                  },
+                },
+              },
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      if (req.method === "getEpochInfo") {
+        if (!epochOk) {
+          return new Response(JSON.stringify({ error: { code: -32000, message: "transient" } }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ result: { epoch: 850 } }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ result: null }), { status: 200 });
+    });
+
+    vi.stubGlobal("fetch", recoverStub);
+    try {
+      const mintKey = "Token2022RecoverMint22222222222222222222222";
+      const first = await fetchMintMetadata(mintKey, "T22R");
+      expect(first.transferFeeUnknown).toBe(true);
+      epochOk = true;
+      const second = await fetchMintMetadata(mintKey, "T22R");
+      expect(second.transferFeeUnknown).toBeUndefined();
+      expect(second.transferFeeBps).toBe(50);
     } finally {
       vi.unstubAllGlobals();
     }

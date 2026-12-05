@@ -400,7 +400,10 @@ export function CoLiquidityGateView({
                                 <ExternalLink className="h-3 w-3" />
                               </a>
                             </span>
-                          ) : rec && rec.status !== "RPC_ERROR" && rec.status !== "NOT_FOUND" ? (
+                          ) : rec &&
+                            rec.status !== "RPC_ERROR" &&
+                            rec.status !== "NOT_FOUND" &&
+                            rec.status !== "BALANCE_DATA_UNAVAILABLE" ? (
                             <span className="inline-flex items-center gap-1.5 text-amber-300">
                               <AlertTriangle className="h-3 w-3 shrink-0" />
                               {rec.slot ? `slot ${rec.slot.toLocaleString("en-US")} ` : ""}({rec.status})
@@ -423,7 +426,10 @@ export function CoLiquidityGateView({
                               >
                                 {verifyingKeys[key]
                                   ? "Checking RPC..."
-                                  : rec?.status === "RPC_ERROR" || rec?.status === "NOT_FOUND" || verifyErrors[key]
+                                  : rec?.status === "RPC_ERROR" ||
+                                      rec?.status === "NOT_FOUND" ||
+                                      rec?.status === "BALANCE_DATA_UNAVAILABLE" ||
+                                      verifyErrors[key]
                                     ? `Retry ${tx.slice(0, 6)}…`
                                     : `Verify ${tx.slice(0, 6)}…`}
                               </button>
@@ -432,6 +438,9 @@ export function CoLiquidityGateView({
                               )}
                               {!verifyErrors[key] && rec?.status === "NOT_FOUND" && (
                                 <span className="text-[10px] text-amber-300">Not found</span>
+                              )}
+                              {!verifyErrors[key] && rec?.status === "BALANCE_DATA_UNAVAILABLE" && (
+                                <span className="text-[10px] text-amber-300">Balances unavailable</span>
                               )}
                             </span>
                           ) : (

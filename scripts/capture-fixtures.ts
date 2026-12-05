@@ -6,7 +6,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { evaluateBatchGate } from "../src/core/batch-gate";
+import { evaluateBatchGate, isValidSolanaSlot } from "../src/core/batch-gate";
 import { evaluateCoLiquidityGate } from "../src/core/coliquidity-gate";
 import { divRoundHalfEven, parseAtomic, parseDecimalToMicro } from "../src/core/bigint-math";
 import {
@@ -72,7 +72,7 @@ async function captureBatchCase(opts: {
       slippageBps: 500,
     });
     if (
-      q.quote1.contextSlot !== null &&
+      isValidSolanaSlot(q.quote1.contextSlot) &&
       q.quote1.contextSlot === q.quote2.contextSlot &&
       q.quote1.contextSlot === q.quoteCombined.contextSlot
     ) {

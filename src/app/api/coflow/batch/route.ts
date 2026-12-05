@@ -25,13 +25,18 @@ export const runtime = "nodejs";
 
 function parseStrictPositiveUsdToMicro(
   raw: unknown,
+  minUsd: number,
+  maxUsd: number,
   minMicro: bigint,
   maxMicro: bigint
 ): bigint | null {
   let canonical: string;
   if (typeof raw === "number") {
-    if (!Number.isFinite(raw) || raw <= 0) return null;
-    canonical = raw.toFixed(6).replace(/\.?0+$/, "");
+    // Reject out-of-range numbers BEFORE formatting so 99.9999999 / 5000000.0000001 cannot round into range
+    if (!Number.isFinite(raw) || raw < minUsd || raw > maxUsd) return null;
+    const rawStr = String(raw);
+    if (!/^\d+(?:\.\d{1,6})?$/.test(rawStr)) return null;
+    canonical = rawStr;
   } else if (typeof raw === "string") {
     const trimmed = raw.trim();
     if (!/^\d+(?:\.\d{1,6})?$/.test(trimmed)) return null;
@@ -100,8 +105,8 @@ export async function POST(request: Request) {
 
   const MIN_USD_MICRO = 100_000_000n; // $100
   const MAX_USD_MICRO = 5_000_000_000_000n; // $5,000,000
-  const order1MicroUsd = parseStrictPositiveUsdToMicro(body.order1Usd, MIN_USD_MICRO, MAX_USD_MICRO);
-  const order2MicroUsd = parseStrictPositiveUsdToMicro(body.order2Usd, MIN_USD_MICRO, MAX_USD_MICRO);
+  const order1MicroUsd = parseStrictPositiveUsdToMicro(body.order1Usd, 100, 5_000_000, MIN_USD_MICRO, MAX_USD_MICRO);
+  const order2MicroUsd = parseStrictPositiveUsdToMicro(body.order2Usd, 100, 5_000_000, MIN_USD_MICRO, MAX_USD_MICRO);
   const maxBatchPenaltyBps = parseStrictFiniteInt(body.maxBatchPenaltyBps, 1, 5000, 100);
   const maxRefDiscountBps = parseStrictFiniteInt(body.maxRefDiscountBps, 1, 5000, 300);
 
@@ -130,79 +135,85 @@ export async function POST(request: Request) {
 
   try {
     const cacheKey = `live:batch:${mint}:${order1MicroUsd.toString()}:${order2MicroUsd.toString()}:${maxBatchPenaltyBps}:${maxRefDiscountBps}`;
-    const cert = await serverCache.getOrRun<BatchCertificate>(cacheKey, 15_000, async () => {
-      const [token, refPrice] = await Promise.all([
-        fetchMintMetadata(mint, symbol),
-        fetchSolanaRefPrice(mint),
-      ]);
-      if (!refPrice) {
-        throw new Error("COINGECKO_NO_PRICE: Token USD reference price not available on CoinGecko.");
-      }
-      const priceMicro = parseAtomic(refPrice.priceMicroUsd, "refPrice.priceMicroUsd");
-      if (priceMicro <= 0n) {
-        throw new Error("COINGECKO_ZERO_PRICE: Reference price is zero.");
-      }
-      // Exact BigInt conversion to atomic token units (no float truncation)
-      const scale = 10n ** BigInt(token.decimals);
-      const order1Atomic = divRoundHalfEven(order1MicroUsd * scale, priceMicro);
-      const order2Atomic = divRoundHalfEven(order2MicroUsd * scale, priceMicro);
+    const cert = await serverCache.getOrRun<BatchCertificate>(
+      cacheKey,
+      15_000,
+      async () => {
+        const [token, refPrice] = await Promise.all([
+          fetchMintMetadata(mint, symbol),
+          fetchSolanaRefPrice(mint),
+        ]);
+        if (!refPrice) {
+          throw new Error("COINGECKO_NO_PRICE: Token USD reference price not available on CoinGecko.");
+        }
+        const priceMicro = parseAtomic(refPrice.priceMicroUsd, "refPrice.priceMicroUsd");
+        if (priceMicro <= 0n) {
+          throw new Error("COINGECKO_ZERO_PRICE: Reference price is zero.");
+        }
+        // Exact BigInt conversion to atomic token units (no float truncation)
+        const scale = 10n ** BigInt(token.decimals);
+        const order1Atomic = divRoundHalfEven(order1MicroUsd * scale, priceMicro);
+        const order2Atomic = divRoundHalfEven(order2MicroUsd * scale, priceMicro);
 
-      let quotes = await fetchParallelBatchQuotes({
-        inputMint: mint,
-        outputMint: USDC_MINT,
-        order1Atomic,
-        order2Atomic,
-        slippageBps: 500,
-      });
-      if (
-        quotes.quote1.contextSlot !== quotes.quote2.contextSlot ||
-        quotes.quote1.contextSlot !== quotes.quoteCombined.contextSlot
-      ) {
-        quotes = await fetchParallelBatchQuotes({
+        let quotes = await fetchParallelBatchQuotes({
           inputMint: mint,
           outputMint: USDC_MINT,
           order1Atomic,
           order2Atomic,
           slippageBps: 500,
         });
-      }
+        if (
+          quotes.quote1.contextSlot !== quotes.quote2.contextSlot ||
+          quotes.quote1.contextSlot !== quotes.quoteCombined.contextSlot
+        ) {
+          quotes = await fetchParallelBatchQuotes({
+            inputMint: mint,
+            outputMint: USDC_MINT,
+            order1Atomic,
+            order2Atomic,
+            slippageBps: 500,
+          });
+        }
 
-      const inputs = {
-        token,
-        quoteToken: { mint: USDC_MINT, symbol: "USDC" as const, decimals: 6 as const },
-        order1Atomic: order1Atomic.toString(),
-        order2Atomic: order2Atomic.toString(),
-        policy: {
-          maxBatchPenaltyBps,
-          maxRefDiscountBps,
-          boundaryInclusive: true as const,
-        },
-        refPrice,
-        quote1: quotes.quote1,
-        quote2: quotes.quote2,
-        quoteCombined: quotes.quoteCombined,
-      };
+        const inputs = {
+          token,
+          quoteToken: { mint: USDC_MINT, symbol: "USDC" as const, decimals: 6 as const },
+          order1Atomic: order1Atomic.toString(),
+          order2Atomic: order2Atomic.toString(),
+          policy: {
+            maxBatchPenaltyBps,
+            maxRefDiscountBps,
+            boundaryInclusive: true as const,
+          },
+          refPrice,
+          quote1: quotes.quote1,
+          quote2: quotes.quote2,
+          quoteCombined: quotes.quoteCombined,
+        };
 
-      const claimedResult = evaluateBatchGate(inputs);
-      return {
-        schemaVersion: CERTIFICATE_SCHEMA_VERSION,
-        engineVersion: ENGINE_VERSION,
-        certificateType: "BATCH_COLLISION",
-        caseId: `live-batch-${safeSlug}-${Date.now()}`,
-        title: `${symbol} -> USDC Live Same-Slot Batch Check`,
-        capturedAt: new Date().toISOString(),
-        attribution: {
-          provider: "CoinGecko",
-          label: "Data provided by CoinGecko",
-          url: "https://www.coingecko.com/en/api",
-          mode: "LIVE_CHECK",
-          disclaimer:
-            "Live quote snapshot pinned to Solana contextSlot; not guaranteed fill or financial advice.",
-        },
-        inputs,
-        claimedResult,
-      };
-    });
+        const claimedResult = evaluateBatchGate(inputs);
+        return {
+          schemaVersion: CERTIFICATE_SCHEMA_VERSION,
+          engineVersion: ENGINE_VERSION,
+          certificateType: "BATCH_COLLISION",
+          caseId: `live-batch-${safeSlug}-${Date.now()}`,
+          title: `${symbol} -> USDC Live Same-Slot Batch Check`,
+          capturedAt: new Date().toISOString(),
+          attribution: {
+            provider: "CoinGecko",
+            label: "Data provided by CoinGecko",
+            url: "https://www.coingecko.com/en/api",
+            mode: "LIVE_CHECK",
+            disclaimer:
+              "Live quote snapshot pinned to Solana contextSlot; not guaranteed fill or financial advice.",
+          },
+          inputs,
+          claimedResult,
+        };
+      },
+      // Do not cache transient unknown-epoch Token-2022 states so recovery is immediate
+      (c) => !c.inputs.token.transferFeeUnknown
+    );
 
     return NextResponse.json(cert, { status: 200 });
   } catch (err) {

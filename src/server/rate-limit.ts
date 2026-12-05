@@ -112,15 +112,9 @@ export class CoalescedTtlCache {
     if (existing) {
       return (await existing) as T;
     }
-    // Bound concurrent inflight keys to maxEntries to prevent unbounded memory under key churn
+    // Bound concurrent inflight keys to maxEntries; saturated overflow runs uncached to prevent stale-write races
     if (this.inflight.size >= this.maxEntries) {
-      const val = await loader();
-      if (shouldCache(val)) {
-        const ts = Date.now();
-        this.prune(ts);
-        this.store.set(key, { value: val, expiresAt: ts + ttlMs });
-      }
-      return val;
+      return await loader();
     }
     const promise = loader()
       .then((val) => {

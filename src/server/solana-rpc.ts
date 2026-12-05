@@ -250,22 +250,51 @@ export async function verifySolanaTradeTransaction(
 
         let mintSeen = false;
         let maxAbsDelta = 0n;
+        let malformedAmount = false;
+        const DECIMAL_INT_RE = /^\d+$/;
 
         const byIdx = new Map<number, { pre: bigint; post: bigint }>();
         for (const p of pre) {
           if (p.mint !== expectedMint) continue;
+          const amt = p.uiTokenAmount?.amount;
+          if (typeof amt !== "string" || !DECIMAL_INT_RE.test(amt)) {
+            malformedAmount = true;
+            break;
+          }
           mintSeen = true;
           byIdx.set(p.accountIndex, {
-            pre: BigInt(p.uiTokenAmount?.amount ?? "0"),
+            pre: BigInt(amt),
             post: 0n,
           });
         }
-        for (const p of post) {
-          if (p.mint !== expectedMint) continue;
-          mintSeen = true;
-          const prev = byIdx.get(p.accountIndex) ?? { pre: 0n, post: 0n };
-          prev.post = BigInt(p.uiTokenAmount?.amount ?? "0");
-          byIdx.set(p.accountIndex, prev);
+        if (!malformedAmount) {
+          for (const p of post) {
+            if (p.mint !== expectedMint) continue;
+            const amt = p.uiTokenAmount?.amount;
+            if (typeof amt !== "string" || !DECIMAL_INT_RE.test(amt)) {
+              malformedAmount = true;
+              break;
+            }
+            mintSeen = true;
+            const prev = byIdx.get(p.accountIndex) ?? { pre: 0n, post: 0n };
+            prev.post = BigInt(amt);
+            byIdx.set(p.accountIndex, prev);
+          }
+        }
+        if (malformedAmount) {
+          return {
+            txHash,
+            verifiedMint: expectedMint,
+            cluster: "mainnet-beta",
+            verifiedAt,
+            slot,
+            err: result.meta?.err ?? null,
+            status: "BALANCE_DATA_UNAVAILABLE",
+            mintMatched: false,
+            prePostBalanceCount,
+            observedMintDeltaAtomic: null,
+            note: `Transaction found at slot ${slot ?? "unknown"}, but one or more token balance entries for the expected mint lacked a valid integer amount.`,
+          };
         }
         for (const entry of byIdx.values()) {
           const diff = entry.post >= entry.pre ? entry.post - entry.pre : entry.pre - entry.post;

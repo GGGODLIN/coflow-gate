@@ -2,6 +2,7 @@ import { evaluateBatchGate, isValidSolanaSlot } from "./batch-gate";
 import { evaluateCoLiquidityGate } from "./coliquidity-gate";
 import {
   CERTIFICATE_SCHEMA_VERSION,
+  ENGINE_VERSION,
   type BatchCertificate,
   type CoFlowCertificate,
   type CoLiquidityCertificate,
@@ -84,6 +85,14 @@ export function verifyCertificate(raw: unknown): VerificationReport {
       "schemaVersion",
       CERTIFICATE_SCHEMA_VERSION,
       cert.schemaVersion
+    );
+  }
+  if (cert.engineVersion !== ENGINE_VERSION) {
+    return failEarly(
+      `Unsupported engineVersion: ${String(cert.engineVersion)} (verifier supports ${ENGINE_VERSION})`,
+      "engineVersion",
+      ENGINE_VERSION,
+      cert.engineVersion
     );
   }
   if (

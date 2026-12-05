@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import type { CoFlowCertificate } from "@/core/types";
+import { verifyCertificate } from "@/core/verifier";
 
 export const runtime = "nodejs";
 
@@ -19,7 +20,18 @@ export async function GET() {
     const filePath = path.join(dir, filename);
     try {
       const content = await fs.readFile(filePath, "utf-8");
-      certificates.push(JSON.parse(content) as CoFlowCertificate);
+      const parsed = JSON.parse(content) as unknown;
+      const check = verifyCertificate(parsed);
+      if (!check.ok) {
+        return NextResponse.json(
+          {
+            error: "RECORDED_FIXTURE_CORRUPTED",
+            message: `Recorded fixture ${filename} failed schema/arithmetic verification.`,
+          },
+          { status: 500 }
+        );
+      }
+      certificates.push(parsed as CoFlowCertificate);
     } catch (err) {
       const code = (err as NodeJS.ErrnoException)?.code;
       if (code === "ENOENT") {

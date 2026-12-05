@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { CoFlowCertificate } from "@/core/types";
+import { verifyCertificate } from "@/core/verifier";
 import { CoFlowWorkbench } from "@/components/CoFlowWorkbench";
 
 const RECORDED_ORDER = [
@@ -15,7 +16,12 @@ function loadRecordedCertificates(): CoFlowCertificate[] {
   for (const file of RECORDED_ORDER) {
     const abs = path.join(dir, file);
     if (!fs.existsSync(abs)) continue;
-    out.push(JSON.parse(fs.readFileSync(abs, "utf-8")) as CoFlowCertificate);
+    const parsed = JSON.parse(fs.readFileSync(abs, "utf-8")) as unknown;
+    const check = verifyCertificate(parsed);
+    if (!check.ok) {
+      throw new Error(`Recorded certificate ${file} failed verification: ${check.firstMismatch?.field ?? "invalid"}`);
+    }
+    out.push(parsed as CoFlowCertificate);
   }
   return out;
 }
