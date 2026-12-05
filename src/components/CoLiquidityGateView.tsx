@@ -74,12 +74,12 @@ export function CoLiquidityGateView({
           haircutAlertBps: inputs.policy.haircutAlertBps,
         }),
       });
-      const json = await resp.json();
+      const json = (await resp.json()) as CoLiquidityCertificate & { message?: string; error?: string };
       if (!resp.ok) {
         setErrorMsg(json.message ?? json.error ?? "Live scan temporarily unavailable.");
         return;
       }
-      onLiveResult(json as CoLiquidityCertificate);
+      onLiveResult(json);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Network error");
     } finally {
@@ -420,7 +420,7 @@ export function CoLiquidityGateView({
                             <span className="inline-flex items-center gap-2">
                               <button
                                 type="button"
-                                onClick={() => handleVerifyTx(tx, mintForTx)}
+                                onClick={() => { void handleVerifyTx(tx, mintForTx); }}
                                 disabled={Boolean(verifyingKeys[key])}
                                 className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:border-emerald-500 hover:text-emerald-300 disabled:opacity-60"
                               >
@@ -471,7 +471,7 @@ export function CoLiquidityGateView({
             and half-window phase shifts.
           </p>
 
-          <form onSubmit={handleRunLive} className="mt-4 space-y-3.5">
+          <form onSubmit={(e) => { void handleRunLive(e); }} className="mt-4 space-y-3.5">
             <div>
               <label className="block text-xs font-medium text-slate-300">Leg A (Sell into USDC)</label>
               <select

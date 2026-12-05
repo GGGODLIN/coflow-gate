@@ -56,12 +56,12 @@ export function BatchGateView({ certificate, onLiveResult }: BatchGateViewProps)
           maxRefDiscountBps: inputs.policy.maxRefDiscountBps,
         }),
       });
-      const json = await resp.json();
+      const json = (await resp.json()) as BatchCertificate & { message?: string; error?: string };
       if (!resp.ok) {
         setErrorMsg(json.message ?? json.error ?? "Live quote temporarily unavailable.");
         return;
       }
-      onLiveResult(json as BatchCertificate);
+      onLiveResult(json);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Network error");
     } finally {
@@ -301,7 +301,7 @@ export function BatchGateView({ certificate, onLiveResult }: BatchGateViewProps)
             <code className="text-slate-200">contextSlot</code> equality.
           </p>
 
-          <form onSubmit={handleRunLive} className="mt-4 space-y-3.5">
+          <form onSubmit={(e) => { void handleRunLive(e); }} className="mt-4 space-y-3.5">
             <div>
               <label className="block text-xs font-medium text-slate-300">
                 Token to Sell (into USDC)

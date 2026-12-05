@@ -8,3 +8,4 @@ out/
 .scratch/
 coverage/
 *.tsbuildinfo
+.vercel

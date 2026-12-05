@@ -88,7 +88,7 @@ export function CertificateBar({ certificate }: CertificateBarProps) {
         </div>
         <button
           type="button"
-          onClick={handleCopyCli}
+          onClick={() => { void handleCopyCli(); }}
           className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-[11px] text-slate-400 hover:bg-slate-800 hover:text-slate-200"
         >
           <Copy className="h-3 w-3" />
