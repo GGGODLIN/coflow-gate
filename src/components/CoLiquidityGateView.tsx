@@ -41,11 +41,12 @@ export function CoLiquidityGateView({
   const [rpcReceipts, setRpcReceipts] = useState<Record<string, RpcTradeReceipt>>(() => {
     const map: Record<string, RpcTradeReceipt> = {};
     for (const r of certificate.sampleRpcReceipts ?? []) {
-      map[r.txHash] = r;
+      map[`${r.txHash}:${inputs.legA.mint}`] = r;
+      map[`${r.txHash}:${inputs.legB.mint}`] = r;
     }
     return map;
   });
-  const [verifyingTx, setVerifyingTx] = useState<string | null>(null);
+  const [verifyingKey, setVerifyingKey] = useState<string | null>(null);
 
   const phaseData = activePhase === "0" ? res.phase0 : res.phaseHalf;
   const buckets = phaseData?.buckets ?? [];
@@ -85,18 +86,20 @@ export function CoLiquidityGateView({
   };
 
   const handleVerifyTx = async (txHash: string, expectedMint: string) => {
-    if (rpcReceipts[txHash]) return;
-    setVerifyingTx(txHash);
+    const key = `${txHash}:${expectedMint}`;
+    const existing = rpcReceipts[key];
+    if (existing && existing.status !== "RPC_ERROR") return;
+    setVerifyingKey(key);
     try {
       const resp = await fetch(
         `/api/coflow/tx?tx=${encodeURIComponent(txHash)}&mint=${encodeURIComponent(expectedMint)}`
       );
       if (resp.ok) {
         const receipt = (await resp.json()) as RpcTradeReceipt;
-        setRpcReceipts((prev) => ({ ...prev, [txHash]: receipt }));
+        setRpcReceipts((prev) => ({ ...prev, [key]: receipt }));
       }
     } finally {
-      setVerifyingTx(null);
+      setVerifyingKey(null);
     }
   };
 
@@ -323,11 +326,11 @@ export function CoLiquidityGateView({
                 <code className="text-sky-300">getTransaction</code>)
               </span>
               <span className="text-[11px] text-slate-400">
-                Showing top active windows
+                All {buckets.length} complete windows
               </span>
             </div>
 
-            <div className="max-h-56 overflow-y-auto rounded-lg border border-slate-800 bg-[#080b10]">
+            <div className="max-h-60 overflow-y-auto rounded-lg border border-slate-800 bg-[#080b10]">
               <table className="w-full text-left font-mono-num text-[11px]">
                 <thead className="sticky top-0 bg-slate-900 text-slate-400">
                   <tr>
@@ -339,10 +342,11 @@ export function CoLiquidityGateView({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/70">
-                  {buckets.slice(0, 10).map((b) => {
+                  {buckets.map((b) => {
                     const tx = b.sampleTxA ?? b.sampleTxB;
                     const mintForTx = b.sampleTxA ? inputs.legA.mint : inputs.legB.mint;
-                    const rec = tx ? rpcReceipts[tx] : undefined;
+                    const key = tx ? `${tx}:${mintForTx}` : "";
+                    const rec = key ? rpcReceipts[key] : undefined;
                     return (
                       <tr key={b.bucketStartSec} className="hover:bg-slate-900/50">
                         <td className="px-2.5 py-1.5 text-slate-300">
@@ -361,7 +365,7 @@ export function CoLiquidityGateView({
                           {rec && rec.status === "VERIFIED_ONCHAIN" ? (
                             <span className="inline-flex items-center gap-1.5 text-emerald-300">
                               <CheckCircle2 className="h-3 w-3 shrink-0" />
-                              slot {rec.slot?.toLocaleString()} (VERIFIED)
+                              slot {rec.slot?.toLocaleString("en-US")} (VERIFIED)
                               <a
                                 href={`https://solscan.io/tx/${rec.txHash}`}
                                 target="_blank"
@@ -374,7 +378,7 @@ export function CoLiquidityGateView({
                           ) : rec && rec.status !== "RPC_ERROR" ? (
                             <span className="inline-flex items-center gap-1.5 text-amber-300">
                               <AlertTriangle className="h-3 w-3 shrink-0" />
-                              {rec.slot ? `slot ${rec.slot.toLocaleString()} ` : ""}({rec.status})
+                              {rec.slot ? `slot ${rec.slot.toLocaleString("en-US")} ` : ""}({rec.status})
                               <a
                                 href={`https://solscan.io/tx/${rec.txHash}`}
                                 target="_blank"
@@ -388,10 +392,10 @@ export function CoLiquidityGateView({
                             <button
                               type="button"
                               onClick={() => handleVerifyTx(tx, mintForTx)}
-                              disabled={verifyingTx === tx}
+                              disabled={verifyingKey === key}
                               className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:border-emerald-500 hover:text-emerald-300"
                             >
-                              {verifyingTx === tx
+                              {verifyingKey === key
                                 ? "Checking RPC..."
                                 : rec?.status === "RPC_ERROR"
                                   ? `Retry ${tx.slice(0, 6)}…`

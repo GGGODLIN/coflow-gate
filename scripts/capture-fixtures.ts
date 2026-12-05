@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { evaluateBatchGate } from "../src/core/batch-gate";
 import { evaluateCoLiquidityGate } from "../src/core/coliquidity-gate";
-import { parseDecimalScaled } from "../src/core/bigint-math";
+import { divRoundHalfEven, parseAtomic, parseDecimalToMicro } from "../src/core/bigint-math";
 import {
   CERTIFICATE_SCHEMA_VERSION,
   ENGINE_VERSION,
@@ -56,9 +56,9 @@ async function captureBatchCase(opts: {
   if (!refPrice) {
     throw new Error(`Could not fetch CoinGecko ref price for ${opts.symbol}`);
   }
-  const priceUsd = Number(refPrice.priceMicroUsd) / 1e6;
-  const tokensPerLeg = opts.legUsdTarget / priceUsd;
-  const order1Atomic = parseDecimalScaled(tokensPerLeg.toFixed(6), token.decimals);
+  const priceMicro = parseAtomic(refPrice.priceMicroUsd, "refPrice.priceMicroUsd");
+  const legMicroUsd = parseDecimalToMicro(opts.legUsdTarget.toString());
+  const order1Atomic = divRoundHalfEven(legMicroUsd * 10n ** BigInt(token.decimals), priceMicro);
   const order2Atomic = order1Atomic;
 
   // Retry up to 4 times to capture an authentic exact same-slot bundle
@@ -176,15 +176,17 @@ async function captureCoLiquidityCase() {
 
   const claimedResult = evaluateCoLiquidityGate(inputs);
   const sampleRpcReceipts = [];
-  const sampleTxA = claimedResult.phase0?.buckets.find((b) => b.sampleTxA)?.sampleTxA;
-  const sampleTxB = claimedResult.phase0?.buckets.find((b) => b.sampleTxB)?.sampleTxB;
-  if (sampleTxA) {
-    await sleep(1000);
-    sampleRpcReceipts.push(await verifySolanaTradeTransaction(sampleTxA, mintA));
-  }
-  if (sampleTxB) {
-    await sleep(1000);
-    sampleRpcReceipts.push(await verifySolanaTradeTransaction(sampleTxB, mintB));
+  for (const b of (claimedResult.phase0?.buckets ?? []).slice(0, 3)) {
+    if (b.sampleTxA && sampleRpcReceipts.length < 5) {
+      await sleep(1200);
+      const rec = await verifySolanaTradeTransaction(b.sampleTxA, mintA);
+      if (rec.status === "VERIFIED_ONCHAIN") sampleRpcReceipts.push(rec);
+    }
+    if (b.sampleTxB && sampleRpcReceipts.length < 5) {
+      await sleep(1200);
+      const rec = await verifySolanaTradeTransaction(b.sampleTxB, mintB);
+      if (rec.status === "VERIFIED_ONCHAIN") sampleRpcReceipts.push(rec);
+    }
   }
 
   const cert: CoLiquidityCertificate = {

@@ -33,7 +33,7 @@ export interface MintMetadata {
   transferFeeBps: number | null;
   transferFeeMaxAtomic: DecimalString | null;
   verifiedAtSlot: number | null;
-  rpcEndpoint?: string;
+  rpcProvider?: "solana-mainnet-rpc";
 }
 
 export interface RouteHop {

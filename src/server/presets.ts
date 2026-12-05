@@ -11,7 +11,7 @@ export const SOLANA_TOKEN_PRESETS: TokenPreset[] = [
     symbol: "TRUMP",
     name: "Official Trump",
     mint: "6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN",
-    defaultLegUsd: 75_000,
+    defaultLegUsd: 60_000,
     category: "long-tail",
   },
   {
@@ -46,7 +46,7 @@ export const SOLANA_TOKEN_PRESETS: TokenPreset[] = [
     symbol: "cbBTC",
     name: "Coinbase Wrapped BTC",
     mint: "cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij",
-    defaultLegUsd: 50_000,
+    defaultLegUsd: 25_000,
     category: "blue-chip",
   },
   {
@@ -58,17 +58,57 @@ export const SOLANA_TOKEN_PRESETS: TokenPreset[] = [
   },
 ];
 
-const BASE58_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-const TX_SIG_RE = /^[1-9A-HJ-NP-Za-km-z]{64,96}$/;
+const BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+const BASE58_MAP = new Map<string, number>(
+  [...BASE58_ALPHABET].map((ch, idx) => [ch, idx])
+);
+
+/**
+ * Decodes a Base58 string and returns its exact byte length, or null if invalid.
+ */
+export function decodeBase58ByteLength(value: string): number | null {
+  if (value.length === 0) return null;
+  let leadingZeros = 0;
+  while (leadingZeros < value.length && value[leadingZeros] === "1") {
+    leadingZeros += 1;
+  }
+  let acc = 0n;
+  for (let i = leadingZeros; i < value.length; i++) {
+    const digit = BASE58_MAP.get(value[i]);
+    if (digit === undefined) return null;
+    acc = acc * 58n + BigInt(digit);
+  }
+  let payloadBytes = 0;
+  while (acc > 0n) {
+    acc >>= 8n;
+    payloadBytes += 1;
+  }
+  return leadingZeros + payloadBytes;
+}
 
 export function isValidSolanaAddress(value: unknown): value is string {
-  return typeof value === "string" && BASE58_RE.test(value.trim());
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  if (trimmed.length < 32 || trimmed.length > 44) return false;
+  return decodeBase58ByteLength(trimmed) === 32;
 }
 
 export function isValidSolanaSignature(value: unknown): value is string {
-  return typeof value === "string" && TX_SIG_RE.test(value.trim());
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  if (trimmed.length < 64 || trimmed.length > 96) return false;
+  return decodeBase58ByteLength(trimmed) === 64;
 }
 
 export function symbolForMint(mint: string): string {
-  return SOLANA_TOKEN_PRESETS.find((p) => p.mint === mint)?.symbol ?? `${mint.slice(0, 4)}…${mint.slice(-4)}`;
+  return (
+    SOLANA_TOKEN_PRESETS.find((p) => p.mint === mint)?.symbol ??
+    `${mint.slice(0, 4)}…${mint.slice(-4)}`
+  );
+}
+
+export function safeSlugForMint(mint: string): string {
+  const known = SOLANA_TOKEN_PRESETS.find((p) => p.mint === mint)?.symbol;
+  if (known) return known.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return mint.slice(0, 8).toLowerCase();
 }

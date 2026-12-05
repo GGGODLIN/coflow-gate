@@ -17,16 +17,26 @@ export async function GET(request: Request) {
 
   const url = new URL(request.url);
   const tx = url.searchParams.get("tx")?.trim() ?? "";
-  const mint = url.searchParams.get("mint")?.trim() ?? "";
+  const mintParam = url.searchParams.get("mint");
 
   if (!isValidSolanaSignature(tx)) {
     return NextResponse.json(
-      { error: "INVALID_SIGNATURE", message: "Invalid Solana transaction signature." },
+      { error: "INVALID_SIGNATURE", message: "Invalid 64-byte Solana transaction signature." },
       { status: 400 }
     );
   }
 
-  const expectedMint = isValidSolanaAddress(mint) ? mint : undefined;
+  let expectedMint: string | undefined;
+  if (mintParam !== null && mintParam.trim() !== "") {
+    if (!isValidSolanaAddress(mintParam.trim())) {
+      return NextResponse.json(
+        { error: "INVALID_MINT", message: "Invalid 32-byte Solana mint address." },
+        { status: 400 }
+      );
+    }
+    expectedMint = mintParam.trim();
+  }
+
   const receipt = await verifySolanaTradeTransaction(tx, expectedMint);
   return NextResponse.json(receipt, { status: 200 });
 }

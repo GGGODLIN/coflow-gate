@@ -21,7 +21,7 @@
       "transferFeeBps": null,
       "transferFeeMaxAtomic": null,
       "verifiedAtSlot": 477853423,
-      "rpcEndpoint": "https://api.mainnet-beta.solana.com"
+      "rpcProvider": "solana-mainnet-rpc"
     },
     "quoteToken": {
       "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
@@ -32,7 +32,7 @@
     "order2Atomic": "104800857411",
     "policy": {
       "maxBatchPenaltyBps": 100,
-      "maxRefDiscountBps": 300,
+      "maxRefDiscountBps": 350,
       "boundaryInclusive": true
     },
     "refPrice": {
@@ -184,7 +184,7 @@
   },
   "claimedResult": {
     "verdict": "FAIL",
-    "reasonCode": "BATCH_PENALTY_EXCEEDED",
+    "reasonCode": "BOTH_PENALTY_AND_FLOOR_FLIP",
     "contextSlot": 477853435,
     "routeAttribution": "AGGREGATED_MULTI_POOL_ROUTE",
     "sharedAmmKeys": [
@@ -220,7 +220,7 @@
       "order2": 305,
       "combined": 1390
     },
-    "collisionFlip": false,
+    "collisionFlip": true,
     "token2022FeeWarning": null
   }
 }

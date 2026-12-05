@@ -34,9 +34,9 @@ for (const fileArg of args) {
   }
 
   const report = verifyCertificate(parsed);
-  const label = report.ok ? "PASS" : "FAIL";
+  const label = report.ok ? "ARITHMETIC_REPLAY=PASS" : "ARITHMETIC_REPLAY=FAIL";
   console.log(
-    `${label} | ${path.basename(fileArg)} | type=${report.certificateType} | schema=${report.schemaVersion} | arithmetic=${report.arithmeticReplay} | slot=${report.slotIntegrity} | coverage=${report.coverageAudit} | ${report.elapsedMs.toFixed(2)}ms`
+    `${label} | ${path.basename(fileArg)} | type=${report.certificateType} | schema=${report.schemaVersion} | slot=${report.slotIntegrity} | coverage=${report.coverageAudit} | ${report.elapsedMs.toFixed(2)}ms`
   );
   if (!report.ok && report.firstMismatch) {
     console.error(
@@ -49,6 +49,6 @@ for (const fileArg of args) {
 const totalMs = (performance.now() - tStart).toFixed(2);
 console.log(`---`);
 console.log(
-  `OFFLINE VERIFY SUMMARY: ${args.length - failures}/${args.length} PASS | network_calls=0 | api_keys=0 | elapsed=${totalMs}ms`
+  `OFFLINE ARITHMETIC REPLAY SUMMARY: ${args.length - failures}/${args.length} PASS | network_calls=0 | api_keys=0 | elapsed=${totalMs}ms (recomputes embedded inputs offline; does not re-query live APIs or Solana RPC)`
 );
 process.exit(failures === 0 ? 0 : 1);

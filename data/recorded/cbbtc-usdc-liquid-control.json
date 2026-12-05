@@ -21,7 +21,7 @@
       "transferFeeBps": null,
       "transferFeeMaxAtomic": null,
       "verifiedAtSlot": 477853465,
-      "rpcEndpoint": "https://api.mainnet-beta.solana.com"
+      "rpcProvider": "solana-mainnet-rpc"
     },
     "quoteToken": {
       "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",

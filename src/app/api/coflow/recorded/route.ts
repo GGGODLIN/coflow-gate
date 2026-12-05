@@ -1,4 +1,4 @@
-import fs from "node:fs";
+import fs from "node:fs/promises";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import type { CoFlowCertificate } from "@/core/types";
@@ -17,9 +17,12 @@ export async function GET() {
 
   for (const filename of RECORDED_ORDER) {
     const filePath = path.join(dir, filename);
-    if (!fs.existsSync(filePath)) continue;
-    const raw = JSON.parse(fs.readFileSync(filePath, "utf-8")) as CoFlowCertificate;
-    certificates.push(raw);
+    try {
+      const content = await fs.readFile(filePath, "utf-8");
+      certificates.push(JSON.parse(content) as CoFlowCertificate);
+    } catch {
+      // Skip missing or unreadable fixture cleanly rather than crashing route
+    }
   }
 
   return NextResponse.json({ certificates }, { status: 200 });

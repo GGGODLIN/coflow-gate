@@ -102,16 +102,23 @@ describe("verifyCertificate & secret redaction", () => {
     expect(verifyCertificate(badSchema).ok).toBe(false);
   });
 
-  it("redacts server API keys from upstream error strings", () => {
-    const prev = process.env.COINGECKO_API_KEY;
+  it("redacts server API keys and RPC URLs from upstream error strings", () => {
+    const prevKey = process.env.COINGECKO_API_KEY;
+    const prevRpc = process.env.SOLANA_RPC_URL;
     process.env.COINGECKO_API_KEY = "CG-SECRET-TEST-KEY-9999";
+    process.env.SOLANA_RPC_URL = "https://mainnet.helius-rpc.com/?api-key=HELIUS-SECRET-777";
     try {
-      const msg = redactSecrets("HTTP 401 for key CG-SECRET-TEST-KEY-9999 in header");
+      const msg = redactSecrets(
+        "HTTP 401 for key CG-SECRET-TEST-KEY-9999 on https://mainnet.helius-rpc.com/?api-key=HELIUS-SECRET-777"
+      );
       expect(msg).not.toContain("CG-SECRET-TEST-KEY-9999");
-      expect(msg).toContain("[REDACTED_KEY]");
+      expect(msg).not.toContain("HELIUS-SECRET-777");
+      expect(msg).toContain("[REDACTED]");
     } finally {
-      if (prev === undefined) delete process.env.COINGECKO_API_KEY;
-      else process.env.COINGECKO_API_KEY = prev;
+      if (prevKey === undefined) delete process.env.COINGECKO_API_KEY;
+      else process.env.COINGECKO_API_KEY = prevKey;
+      if (prevRpc === undefined) delete process.env.SOLANA_RPC_URL;
+      else process.env.SOLANA_RPC_URL = prevRpc;
     }
   });
 

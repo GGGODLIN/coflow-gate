@@ -115,7 +115,7 @@ export function BatchGateView({ certificate, onLiveResult }: BatchGateViewProps)
             <div>
               Solana contextSlot:{" "}
               <span className="font-semibold text-white">
-                {res.contextSlot !== null ? res.contextSlot.toLocaleString() : "MISMATCH"}
+                {res.contextSlot !== null ? res.contextSlot.toLocaleString("en-US") : "MISMATCH"}
               </span>
             </div>
             <div>
@@ -389,7 +389,7 @@ export function BatchGateView({ certificate, onLiveResult }: BatchGateViewProps)
                 type="number"
                 min={0.01}
                 max={50}
-                step={0.05}
+                step={0.01}
                 value={maxPenaltyPct}
                 onChange={(e) => setMaxPenaltyPct(e.target.value)}
                 className="mt-1 w-full rounded-lg border border-slate-700 bg-[#080b10] px-3 py-2 font-mono-num text-xs text-slate-100 focus:border-emerald-500 focus:outline-none"

@@ -21,13 +21,25 @@ function dedupeTradesByEventKey(trades: NormalizedTrade[]): {
   return { unique, removed: trades.length - unique.length };
 }
 
+const USDC_MINT_CANONICAL = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+
 function filterDirection(
   trades: NormalizedTrade[],
   mode: "all" | "directional",
+  legMint: string,
   expectedSide: "sell" | "buy"
 ): NormalizedTrade[] {
   if (mode === "all") return trades;
-  return trades.filter((t) => t.kind === expectedSide);
+  return trades.filter((t) => {
+    // Prefer explicit token flow mints so inverted USDC/Token pools never flip buy/sell
+    if (t.fromMint && t.toMint) {
+      if (expectedSide === "sell") {
+        return t.fromMint === legMint && t.toMint === USDC_MINT_CANONICAL;
+      }
+      return t.fromMint === USDC_MINT_CANONICAL && t.toMint === legMint;
+    }
+    return t.kind === expectedSide;
+  });
 }
 
 /**
@@ -158,8 +170,8 @@ export function evaluateCoLiquidityGate(inputs: CoLiquidityInputs): CoLiquidityR
     };
   }
 
-  const filteredA = filterDirection(dedupA.unique, policy.directionMode, "sell");
-  const filteredB = filterDirection(dedupB.unique, policy.directionMode, "buy");
+  const filteredA = filterDirection(dedupA.unique, policy.directionMode, legA.mint, "sell");
+  const filteredB = filterDirection(dedupB.unique, policy.directionMode, legB.mint, "buy");
 
   const halfShift = Math.floor(policy.windowSec / 2);
   const phase0 = computePhase(

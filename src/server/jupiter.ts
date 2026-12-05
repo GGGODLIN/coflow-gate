@@ -57,6 +57,9 @@ async function fetchSingleJupiterQuote(
     throw new Error(redactSecrets(`JUPITER_HTTP_${res.status}: ${text.slice(0, 160)}`));
   }
   const data = (await res.json()) as JupiterQuoteApiResponse;
+  if (data.swapMode && data.swapMode !== "ExactIn") {
+    throw new Error(`JUPITER_SWAP_MODE_MISMATCH: expected ExactIn, got ${data.swapMode}`);
+  }
   const routePlan: RouteHop[] = (data.routePlan ?? []).map((step) => ({
     ammKey: step.swapInfo?.ammKey ?? "",
     label: step.swapInfo?.label ?? "Unknown AMM",

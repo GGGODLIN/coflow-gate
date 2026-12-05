@@ -5,7 +5,7 @@
 
 Solana treasuries, trading desks, and execution agents routinely evaluate orders in isolation — missing two orthogonal execution risks that silently erode long-tail fills:
 
-1. **Same-Slot Batch Collision (Spatial Convexity Gate):** Two treasury sell orders each pass an individual execution floor, yet submitting them together on the same Solana `contextSlot` incurs severe nonlinear extra loss. On a real Solana Mainnet capture of `TRUMP -> USDC` (`slot 477,853,435`), two separate `$75K` sells quote `$145,432.40` combined (`$72,716.20 × 2`), while batching them at the exact same slot returns `$129,153.75` — an extra **`$16,278.66` (`11.19%`) Aggregated-Route Batch Penalty**.
+1. **Same-Slot Batch Collision (Spatial Convexity Gate):** Two treasury sell orders each pass an individual execution floor (`3.05% <= 3.50%`), yet submitting them together on the same Solana `contextSlot` flips the desk floor to `13.90%` FAIL (`BOTH_PENALTY_AND_FLOOR_FLIP`). On a real Solana Mainnet capture of `TRUMP -> USDC` (`slot 477,853,435`), two separate `$75K` sells quote `$145,432.40` combined (`$72,716.20 × 2`), while batching them at the exact same slot returns `$129,153.75` — an extra **`$16,278.66` (`11.19%`) Aggregated-Route Batch Penalty**.
 2. **Two-Leg Co-Liquidity Mismatch (Temporal Participation Gate):** When rotating from Token A (`Sell A -> USDC`) into Token B (`Buy B <- USDC`) under a per-window volume participation cap (e.g., `5%` per 5-minute window), naive aggregate volume (`5% × min(ΣA, ΣB)`) overstates simultaneous paired capacity because long-tail pools trade in asynchronous bursts. On a real Solana Mainnet capture of `PENGU / USDC -> JUP / USDC` across `98.7` minutes (`18` complete 5-min windows), simultaneous paired capacity retains **`80.70%`** on standard UTC boundaries (`0s`) and **`77.45%`** after shifting all bucket boundaries by `+150s` (`+Δt/2`), confirming a persistent `~20%` co-liquidity haircut rather than a binning artifact.
 
 Every screen opens immediately on **3 real Solana Mainnet Proof Certificates** (0 upstream API calls on load), supports **live Solana Mainnet checks**, and lets any judge re-verify every displayed number **100% offline with zero API keys** in `<10 ms` via a single shared BigInt engine (`src/core/`).
@@ -33,7 +33,7 @@ cd coflow-gate
 npm install
 cp .env.example .env    # Optional: runs out-of-the-box with zero API keys
 
-# 1. Run deterministic unit & tamper-detection tests (16 tests, <1s)
+# 1. Run deterministic unit, boundary & tamper-detection tests (26 tests, <1s)
 npm test
 
 # 2. Offline zero-API-key verification of all 3 real Solana Mainnet Proof Certificates
@@ -46,11 +46,11 @@ npm run dev             # http://localhost:3042
 ### Offline Verifier Sample Output
 
 ```text
-PASS | cbbtc-usdc-liquid-control.json | type=BATCH_COLLISION | schema=1.0.0 | arithmetic=PASS | slot=PASS | coverage=N/A | 2.16ms
-PASS | pengu-jup-coliquidity.json | type=COLIQUIDITY_ALIGNMENT | schema=1.0.0 | arithmetic=PASS | slot=N/A | coverage=PASS | 0.99ms
-PASS | trump-usdc-batch-collision.json | type=BATCH_COLLISION | schema=1.0.0 | arithmetic=PASS | slot=PASS | coverage=N/A | 0.07ms
+ARITHMETIC_REPLAY=PASS | cbbtc-usdc-liquid-control.json | type=BATCH_COLLISION | schema=1.0.0 | slot=PASS | coverage=N/A | 0.33ms
+ARITHMETIC_REPLAY=PASS | pengu-jup-coliquidity.json | type=COLIQUIDITY_ALIGNMENT | schema=1.0.0 | slot=N/A | coverage=PASS | 0.57ms
+ARITHMETIC_REPLAY=PASS | trump-usdc-batch-collision.json | type=BATCH_COLLISION | schema=1.0.0 | slot=PASS | coverage=N/A | 0.04ms
 ---
-OFFLINE VERIFY SUMMARY: 3/3 PASS | network_calls=0 | api_keys=0 | elapsed=8.30ms
+OFFLINE ARITHMETIC REPLAY SUMMARY: 3/3 PASS | network_calls=0 | api_keys=0 | elapsed=1.99ms (recomputes embedded inputs offline; does not re-query live APIs or Solana RPC)
 ```
 
 ---
@@ -112,7 +112,7 @@ data/recorded/             # 3 real Solana Mainnet proof certificates (verified 
 scripts/
   verify-cert.ts           # Zero-API-key offline CLI verifier
   capture-fixtures.ts      # Live Mainnet capture script using the exact runtime adapters
-tests/                     # 16 deterministic Vitest unit, boundary & tamper-detection tests
+tests/                     # 26 deterministic Vitest unit, boundary, route-guard & tamper-detection tests
 ```
 
 ---

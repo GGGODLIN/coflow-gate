@@ -106,16 +106,20 @@ export function verifyCertificate(raw: unknown): VerificationReport {
       const batchCert = cert as BatchCertificate;
       const recomputed = evaluateBatchGate(batchCert.inputs);
       const mismatch = findFirstMismatch(recomputed, batchCert.claimedResult, "claimedResult");
+      const s1 = batchCert.inputs.quote1.contextSlot;
+      const s2 = batchCert.inputs.quote2.contextSlot;
+      const sC = batchCert.inputs.quoteCombined.contextSlot;
       const slotIntegrity: VerificationReport["slotIntegrity"] =
-        recomputed.reasonCode === "MISSING_SLOT" || recomputed.reasonCode === "SLOT_MISMATCH"
+        s1 === null || s2 === null || sC === null || s1 !== s2 || s1 !== sC
           ? "UNKNOWN"
           : "PASS";
       const ok = mismatch === null;
       const notes = [
-        `Recomputed from raw Jupiter quotes & CoinGecko ref price using ${batchCert.engineVersion ?? "coflow-gate"}.`,
-        recomputed.contextSlot !== null
-          ? `Pinned Solana contextSlot: ${recomputed.contextSlot} (${recomputed.routeAttribution}).`
-          : `Slot integrity inconclusive (${recomputed.reasonCode}).`,
+        `Arithmetic replay verified from embedded raw Jupiter quotes & CoinGecko ref price (${batchCert.engineVersion ?? "coflow-gate"}).`,
+        slotIntegrity === "PASS"
+          ? `Pinned Solana contextSlot: ${s1} (${recomputed.routeAttribution}).`
+          : `Slot integrity inconclusive (slots: ${s1}/${s2}/${sC}; gate verdict=${recomputed.verdict}).`,
+        "Upstream live quote authenticity is not re-fetched offline; replay proves deterministic computation from embedded raw inputs.",
       ];
       return {
         ok,
@@ -139,9 +143,13 @@ export function verifyCertificate(raw: unknown): VerificationReport {
           ? "UNKNOWN"
           : "PASS";
       const ok = mismatch === null;
+      const receiptCount = Array.isArray(coliqCert.sampleRpcReceipts)
+        ? coliqCert.sampleRpcReceipts.length
+        : 0;
       const notes = [
-        `Recomputed ${recomputed.phase0?.completeWindowCount ?? 0} complete phase-0 windows and ${recomputed.phaseHalf?.completeWindowCount ?? 0} complete shifted windows from ${coliqCert.inputs.tradesA.length}+${coliqCert.inputs.tradesB.length} raw trades.`,
+        `Arithmetic replay verified ${recomputed.phase0?.completeWindowCount ?? 0} complete phase-0 windows and ${recomputed.phaseHalf?.completeWindowCount ?? 0} shifted windows from ${coliqCert.inputs.tradesA.length}+${coliqCert.inputs.tradesB.length} raw trades.`,
         `Deduped by (source, network, pool, tradeId): removed ${recomputed.dedupRemovedA} (Leg A) and ${recomputed.dedupRemovedB} (Leg B).`,
+        `Embedded RPC receipts (${receiptCount}): informational only — not re-queried offline.`,
       ];
       return {
         ok,

@@ -20,19 +20,19 @@ export function resolveCoinGeckoConfig(): ResolvedCoinGeckoConfig {
   const apiKey = process.env.COINGECKO_API_KEY?.trim() ?? "";
   const explicitTier = (process.env.COINGECKO_API_TIER?.trim() ?? "auto").toLowerCase();
 
-  if (apiKey && (explicitTier === "pro" || (explicitTier === "auto" && apiKey.startsWith("CG-")))) {
-    // Allow explicit demo override; Analyst/Pro keys use pro-api when tier=pro
-    if (explicitTier === "pro") {
-      return {
-        tier: "coingecko-pro",
-        coreBaseUrl: "https://pro-api.coingecko.com/api/v3",
-        onchainBaseUrl: "https://pro-api.coingecko.com/api/v3/onchain",
-        headers: {
-          Accept: "application/json",
-          "x-cg-pro-api-key": apiKey,
-        },
-      };
-    }
+  if (apiKey && explicitTier === "pro") {
+    return {
+      tier: "coingecko-pro",
+      coreBaseUrl: "https://pro-api.coingecko.com/api/v3",
+      onchainBaseUrl: "https://pro-api.coingecko.com/api/v3/onchain",
+      headers: {
+        Accept: "application/json",
+        "x-cg-pro-api-key": apiKey,
+      },
+    };
+  }
+
+  if (apiKey && (explicitTier === "demo" || explicitTier === "auto")) {
     return {
       tier: "coingecko-demo",
       coreBaseUrl: "https://api.coingecko.com/api/v3",
@@ -251,11 +251,15 @@ export async function fetchPoolTradesWithCoverage(params: {
     });
   }
 
+  const truncatedAtLimit = rawRows.length >= 300;
   let coverageStartSec = 0;
   let coverageEndSec = 0;
   if (trades.length > 0) {
-    coverageStartSec = Math.min(...trades.map((t) => t.timestampSec));
-    coverageEndSec = Math.max(...trades.map((t) => t.timestampSec));
+    const minTs = Math.min(...trades.map((t) => t.timestampSec));
+    const maxTs = Math.max(...trades.map((t) => t.timestampSec));
+    // Exclude potentially partial oldest second when capped at the 300-row ceiling
+    coverageStartSec = truncatedAtLimit && maxTs > minTs ? minTs + 1 : minTs;
+    coverageEndSec = maxTs;
   }
 
   const coverage: PoolCoverage = {
@@ -271,7 +275,7 @@ export async function fetchPoolTradesWithCoverage(params: {
     coverageEndSec,
     rawRowsFetched: rawRows.length,
     dedupedTrades: trades.length,
-    truncatedAtLimit: rawRows.length >= 300,
+    truncatedAtLimit,
     paginationStatus: "single-page-recent",
     tvlMicroUsd: params.tvlMicroUsd,
     volume24hMicroUsd: params.volume24hMicroUsd,

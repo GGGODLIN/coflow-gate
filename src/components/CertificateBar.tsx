@@ -13,8 +13,12 @@ export function CertificateBar({ certificate }: CertificateBarProps) {
   const [report, setReport] = useState<VerificationReport | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const filename = `${certificate.caseId}.json`;
-  const cliCommand = `npm run verify-cert -- data/recorded/${filename}`;
+  const safeCaseId = certificate.caseId.replace(/[^a-zA-Z0-9._-]/g, "_");
+  const filename = `${safeCaseId}.json`;
+  const isRecorded = certificate.attribution.mode === "HISTORICAL_REPLAY";
+  const cliCommand = isRecorded
+    ? `npm run verify-cert -- data/recorded/${filename}`
+    : `npm run verify-cert -- ~/Downloads/${filename}`;
 
   const handleVerifyInBrowser = () => {
     setReport(verifyCertificate(certificate));
@@ -107,7 +111,7 @@ export function CertificateBar({ certificate }: CertificateBarProps) {
               ) : (
                 <XCircle className="h-4 w-4 text-rose-400" />
               )}
-              {report.ok ? "VERIFIED PASS" : "VERIFICATION FAILED"} · arithmetic={report.arithmeticReplay} · slot={report.slotIntegrity} · coverage={report.coverageAudit}
+              {report.ok ? "ARITHMETIC REPLAY PASS" : "VERIFICATION FAILED"} · arithmetic={report.arithmeticReplay} · slot={report.slotIntegrity} · coverage={report.coverageAudit}
             </span>
             <span className="text-slate-300">{report.elapsedMs.toFixed(2)} ms offline</span>
           </div>

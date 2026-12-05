@@ -88,8 +88,10 @@ export function formatMicroUsd(micro: bigint | DecimalString, decimals = 2): str
   const val = typeof micro === "bigint" ? micro : parseAtomic(micro, "microUsd");
   const neg = val < 0n;
   const abs = neg ? -val : val;
-  const scaleDiv = 10n ** BigInt(6 - decimals);
-  const scaled = decimals <= 6 ? divRoundHalfEven(abs, scaleDiv) : abs * 10n ** BigInt(decimals - 6);
+  const scaled =
+    decimals <= 6
+      ? divRoundHalfEven(abs, 10n ** BigInt(6 - decimals))
+      : abs * 10n ** BigInt(decimals - 6);
   const unit = 10n ** BigInt(decimals);
   const whole = scaled / unit;
   const frac = (scaled % unit).toString().padStart(decimals, "0");

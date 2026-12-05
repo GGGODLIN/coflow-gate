@@ -10,7 +10,11 @@ import {
   fetchPoolTradesWithCoverage,
   findTopDirectUsdcPool,
 } from "@/server/coingecko";
-import { isValidSolanaAddress, symbolForMint } from "@/server/presets";
+import {
+  isValidSolanaAddress,
+  safeSlugForMint,
+  symbolForMint,
+} from "@/server/presets";
 import {
   extractClientIp,
   perIpLiveLimiter,
@@ -19,6 +23,15 @@ import {
 } from "@/server/rate-limit";
 
 export const runtime = "nodejs";
+
+function parseStrictInt(raw: unknown, min: number, max: number, fallback: number): number | null {
+  if (raw === undefined) return fallback;
+  if (typeof raw !== "number" && typeof raw !== "string") return null;
+  if (typeof raw === "string" && raw.trim() === "") return null;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < min || n > max) return null;
+  return n;
+}
 
 export async function POST(request: Request) {
   const ip = extractClientIp(request.headers);
@@ -34,12 +47,19 @@ export async function POST(request: Request) {
     );
   }
 
-  let body: Record<string, unknown>;
+  let rawBody: unknown;
   try {
-    body = (await request.json()) as Record<string, unknown>;
+    rawBody = await request.json();
   } catch {
     return NextResponse.json({ error: "INVALID_JSON" }, { status: 400 });
   }
+  if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) {
+    return NextResponse.json(
+      { error: "INVALID_BODY", message: "Request body must be a JSON object." },
+      { status: 400 }
+    );
+  }
+  const body = rawBody as Record<string, unknown>;
 
   const mintA = typeof body.mintA === "string" ? body.mintA.trim() : "";
   const mintB = typeof body.mintB === "string" ? body.mintB.trim() : "";
@@ -53,31 +73,54 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         error: "INVALID_MINTS",
-        message: "Provide two distinct non-USDC Solana token mint addresses.",
+        message: "Provide two distinct valid 32-byte non-USDC Solana token mint addresses.",
       },
       { status: 400 }
     );
   }
 
-  const rawWindow = Number(body.windowSec ?? 300);
-  const windowSec = rawWindow === 60 || rawWindow === 300 || rawWindow === 900 ? rawWindow : 300;
-  const participationBps = Math.min(
-    Math.max(Math.round(Number(body.participationBps ?? 500)), 50),
-    5000
-  );
+  const rawWindow = parseStrictInt(body.windowSec, 60, 900, 300);
+  if (rawWindow === null || ![60, 300, 900].includes(rawWindow)) {
+    return NextResponse.json(
+      { error: "INVALID_WINDOW", message: "windowSec must be 60, 300, or 900." },
+      { status: 400 }
+    );
+  }
+  const windowSec = rawWindow;
+
+  const participationBps = parseStrictInt(body.participationBps, 50, 5000, 500);
+  const haircutAlertBps = parseStrictInt(body.haircutAlertBps, 1000, 9900, 8500);
+  if (participationBps === null || haircutAlertBps === null) {
+    return NextResponse.json(
+      {
+        error: "INVALID_POLICY",
+        message: "participationBps (50–5000) and haircutAlertBps (1000–9900) must be valid integers.",
+      },
+      { status: 400 }
+    );
+  }
+
+  if (
+    body.directionMode !== undefined &&
+    body.directionMode !== "all" &&
+    body.directionMode !== "directional"
+  ) {
+    return NextResponse.json(
+      { error: "INVALID_DIRECTION", message: 'directionMode must be "all" or "directional".' },
+      { status: 400 }
+    );
+  }
   const directionMode: "all" | "directional" =
     body.directionMode === "directional" ? "directional" : "all";
-  const haircutAlertBps = Math.min(
-    Math.max(Math.round(Number(body.haircutAlertBps ?? 8500)), 1000),
-    9900
-  );
 
   const symA = symbolForMint(mintA);
   const symB = symbolForMint(mintB);
+  const slugA = safeSlugForMint(mintA);
+  const slugB = safeSlugForMint(mintB);
 
   try {
     const cacheKey = `live:coliq:${mintA}:${mintB}:${windowSec}:${participationBps}:${directionMode}:${haircutAlertBps}`;
-    const cert = await serverCache.getOrRun<CoLiquidityCertificate>(cacheKey, 30_000, async () => {
+    const cert = await serverCache.getOrRun<CoLiquidityCertificate>(cacheKey, 15_000, async () => {
       const poolA = await findTopDirectUsdcPool(mintA);
       if (!poolA) {
         throw new Error(`NO_DIRECT_USDC_POOL: No direct USDC pool found for ${symA}.`);
@@ -125,7 +168,7 @@ export async function POST(request: Request) {
         schemaVersion: CERTIFICATE_SCHEMA_VERSION,
         engineVersion: ENGINE_VERSION,
         certificateType: "COLIQUIDITY_ALIGNMENT",
-        caseId: `live-coliq-${symA.toLowerCase()}-${symB.toLowerCase()}-${Date.now()}`,
+        caseId: `live-coliq-${slugA}-${slugB}-${Date.now()}`,
         title: `${symA} / USDC -> ${symB} / USDC Live Co-Liquidity Check`,
         capturedAt: new Date().toISOString(),
         attribution: {

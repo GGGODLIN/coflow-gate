@@ -125,8 +125,9 @@ export function evaluateBatchGate(inputs: BatchGateInputs): BatchGateResult {
   };
 
   if (
-    quote1.host !== quote2.host ||
-    quote1.host !== quoteCombined.host ||
+    quote1.host !== "api.jup.ag/swap/v1/quote" ||
+    quote2.host !== "api.jup.ag/swap/v1/quote" ||
+    quoteCombined.host !== "api.jup.ag/swap/v1/quote" ||
     quote1.swapMode !== "ExactIn" ||
     quote2.swapMode !== "ExactIn" ||
     quoteCombined.swapMode !== "ExactIn"
@@ -196,17 +197,21 @@ export function evaluateBatchGate(inputs: BatchGateInputs): BatchGateResult {
     }
   }
 
-  // Exact inclusive boundary: PASS iff metric <= threshold (documented in policy.boundaryInclusive = true)
+  // Exact BigInt cross-multiplication boundary (PASS iff metric <= threshold; rounding is display-only)
   const penaltyExceeded =
-    batchPenaltyBps !== null && batchPenaltyBps > policy.maxBatchPenaltyBps;
+    batchPenalty * 10_000n > outSum * BigInt(policy.maxBatchPenaltyBps);
 
+  const maxRefBps = BigInt(policy.maxRefDiscountBps);
   const collisionFlip =
-    refDiscount1 !== null &&
-    refDiscount2 !== null &&
-    refDiscountC !== null &&
-    refDiscount1 <= policy.maxRefDiscountBps &&
-    refDiscount2 <= policy.maxRefDiscountBps &&
-    refDiscountC > policy.maxRefDiscountBps;
+    refNotional1 !== null &&
+    refNotional2 !== null &&
+    refNotionalC !== null &&
+    refNotional1 > 0n &&
+    refNotional2 > 0n &&
+    refNotionalC > 0n &&
+    (refNotional1 - out1) * 10_000n <= refNotional1 * maxRefBps &&
+    (refNotional2 - out2) * 10_000n <= refNotional2 * maxRefBps &&
+    (refNotionalC - outCombined) * 10_000n > refNotionalC * maxRefBps;
 
   let verdict: "PASS" | "FAIL" = "PASS";
   let reasonCode: BatchGateResult["reasonCode"] = "OK";

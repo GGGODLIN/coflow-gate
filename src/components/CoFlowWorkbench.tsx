@@ -85,7 +85,7 @@ export function CoFlowWorkbench({ recordedCertificates }: CoFlowWorkbenchProps) 
               ? `${cert.claimedResult.batchPenaltyDisplayPct} extra loss (${formatMicroUsd(cert.claimedResult.batchPenaltyMicroUsdc)})`
               : `${formatBpsAsPct(cert.claimedResult.phase0?.coLiquidityRatioBps ?? null)} / ${formatBpsAsPct(cert.claimedResult.phaseHalf?.coLiquidityRatioBps ?? null)} retained`;
             const sub = isBatch
-              ? `Same-Token Batch · slot ${cert.claimedResult.contextSlot?.toLocaleString()}`
+              ? `Same-Token Batch · slot ${cert.claimedResult.contextSlot?.toLocaleString("en-US")}`
               : `Two-Leg Rotation · ${cert.claimedResult.phase0?.completeWindowCount ?? 0}×5m aligned`;
 
             return (

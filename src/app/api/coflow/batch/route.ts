@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { parseDecimalScaled } from "@/core/bigint-math";
+import { divRoundHalfEven, parseAtomic, parseDecimalToMicro } from "@/core/bigint-math";
 import { evaluateBatchGate } from "@/core/batch-gate";
 import {
   CERTIFICATE_SCHEMA_VERSION,
@@ -8,7 +8,11 @@ import {
 } from "@/core/types";
 import { USDC_MINT, fetchSolanaRefPrice } from "@/server/coingecko";
 import { fetchParallelBatchQuotes } from "@/server/jupiter";
-import { isValidSolanaAddress, symbolForMint } from "@/server/presets";
+import {
+  isValidSolanaAddress,
+  safeSlugForMint,
+  symbolForMint,
+} from "@/server/presets";
 import {
   extractClientIp,
   perIpLiveLimiter,
@@ -18,6 +22,20 @@ import {
 import { fetchMintMetadata } from "@/server/solana-rpc";
 
 export const runtime = "nodejs";
+
+function parseStrictFiniteNumber(
+  raw: unknown,
+  min: number,
+  max: number,
+  defaultVal?: number
+): number | null {
+  if (raw === undefined) return defaultVal ?? null;
+  if (typeof raw !== "number" && typeof raw !== "string") return null;
+  if (typeof raw === "string" && raw.trim() === "") return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < min || n > max) return null;
+  return n;
+}
 
 export async function POST(request: Request) {
   const ip = extractClientIp(request.headers);
@@ -33,57 +51,70 @@ export async function POST(request: Request) {
     );
   }
 
-  let body: Record<string, unknown>;
+  let rawBody: unknown;
   try {
-    body = (await request.json()) as Record<string, unknown>;
+    rawBody = await request.json();
   } catch {
     return NextResponse.json({ error: "INVALID_JSON" }, { status: 400 });
   }
+  if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) {
+    return NextResponse.json(
+      { error: "INVALID_BODY", message: "Request body must be a JSON object." },
+      { status: 400 }
+    );
+  }
+  const body = rawBody as Record<string, unknown>;
 
   const mint = typeof body.mint === "string" ? body.mint.trim() : "";
   if (!isValidSolanaAddress(mint) || mint === USDC_MINT) {
     return NextResponse.json(
-      { error: "INVALID_MINT", message: "Provide a valid non-USDC Solana token mint address." },
+      { error: "INVALID_MINT", message: "Provide a valid 32-byte non-USDC Solana token mint address." },
       { status: 400 }
     );
   }
 
-  const order1Usd = Number(body.order1Usd);
-  const order2Usd = Number(body.order2Usd);
-  const maxBatchPenaltyBps = Math.min(
-    Math.max(Math.round(Number(body.maxBatchPenaltyBps ?? 100)), 1),
-    5000
-  );
-  const maxRefDiscountBps = Math.min(
-    Math.max(Math.round(Number(body.maxRefDiscountBps ?? 300)), 1),
-    5000
-  );
+  const order1Usd = parseStrictFiniteNumber(body.order1Usd, 100, 5_000_000);
+  const order2Usd = parseStrictFiniteNumber(body.order2Usd, 100, 5_000_000);
+  const maxBatchPenaltyBps = parseStrictFiniteNumber(body.maxBatchPenaltyBps, 1, 5000, 100);
+  const maxRefDiscountBps = parseStrictFiniteNumber(body.maxRefDiscountBps, 1, 5000, 300);
 
-  if (
-    !Number.isFinite(order1Usd) ||
-    !Number.isFinite(order2Usd) ||
-    order1Usd < 100 ||
-    order2Usd < 100 ||
-    order1Usd > 5_000_000 ||
-    order2Usd > 5_000_000
-  ) {
+  if (order1Usd === null || order2Usd === null) {
     return NextResponse.json(
       {
         error: "INVALID_AMOUNT",
-        message: "Each order leg must be between $100 and $5,000,000 USD notional.",
+        message: "Each order leg must be a finite number between $100 and $5,000,000 USD notional.",
       },
       { status: 400 }
     );
   }
 
-  const symbol =
-    typeof body.symbol === "string" && body.symbol.trim().length > 0
-      ? body.symbol.trim().slice(0, 16)
-      : symbolForMint(mint);
+  if (
+    maxBatchPenaltyBps === null ||
+    maxRefDiscountBps === null ||
+    !Number.isInteger(maxBatchPenaltyBps) ||
+    !Number.isInteger(maxRefDiscountBps)
+  ) {
+    return NextResponse.json(
+      {
+        error: "INVALID_POLICY",
+        message: "maxBatchPenaltyBps and maxRefDiscountBps must be integers between 1 and 5000.",
+      },
+      { status: 400 }
+    );
+  }
+
+  const order1MicroUsd = parseDecimalToMicro(
+    typeof body.order1Usd === "string" ? body.order1Usd : order1Usd.toString()
+  );
+  const order2MicroUsd = parseDecimalToMicro(
+    typeof body.order2Usd === "string" ? body.order2Usd : order2Usd.toString()
+  );
+  const symbol = symbolForMint(mint);
+  const safeSlug = safeSlugForMint(mint);
 
   try {
-    const cacheKey = `live:batch:${mint}:${Math.round(order1Usd)}:${Math.round(order2Usd)}:${maxBatchPenaltyBps}:${maxRefDiscountBps}`;
-    const cert = await serverCache.getOrRun<BatchCertificate>(cacheKey, 10_000, async () => {
+    const cacheKey = `live:batch:${mint}:${order1MicroUsd.toString()}:${order2MicroUsd.toString()}:${maxBatchPenaltyBps}:${maxRefDiscountBps}`;
+    const cert = await serverCache.getOrRun<BatchCertificate>(cacheKey, 15_000, async () => {
       const [token, refPrice] = await Promise.all([
         fetchMintMetadata(mint, symbol),
         fetchSolanaRefPrice(mint),
@@ -91,14 +122,15 @@ export async function POST(request: Request) {
       if (!refPrice) {
         throw new Error("COINGECKO_NO_PRICE: Token USD reference price not available on CoinGecko.");
       }
-      const priceUsd = Number(refPrice.priceMicroUsd) / 1e6;
-      if (priceUsd <= 0) {
+      const priceMicro = parseAtomic(refPrice.priceMicroUsd, "refPrice.priceMicroUsd");
+      if (priceMicro <= 0n) {
         throw new Error("COINGECKO_ZERO_PRICE: Reference price is zero.");
       }
-      const order1Atomic = parseDecimalScaled((order1Usd / priceUsd).toFixed(6), token.decimals);
-      const order2Atomic = parseDecimalScaled((order2Usd / priceUsd).toFixed(6), token.decimals);
+      // Exact BigInt conversion to atomic token units (no float truncation)
+      const scale = 10n ** BigInt(token.decimals);
+      const order1Atomic = divRoundHalfEven(order1MicroUsd * scale, priceMicro);
+      const order2Atomic = divRoundHalfEven(order2MicroUsd * scale, priceMicro);
 
-      // Single atomic parallel quote bundle (up to 1 automatic retry on slot drift)
       let quotes = await fetchParallelBatchQuotes({
         inputMint: mint,
         outputMint: USDC_MINT,
@@ -140,7 +172,7 @@ export async function POST(request: Request) {
         schemaVersion: CERTIFICATE_SCHEMA_VERSION,
         engineVersion: ENGINE_VERSION,
         certificateType: "BATCH_COLLISION",
-        caseId: `live-batch-${symbol.toLowerCase()}-${Date.now()}`,
+        caseId: `live-batch-${safeSlug}-${Date.now()}`,
         title: `${symbol} -> USDC Live Same-Slot Batch Check`,
         capturedAt: new Date().toISOString(),
         attribution: {

@@ -7,17 +7,18 @@ const FALLBACK_RPC_URL = "https://api.mainnet.solana.com";
 const SPL_TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 const TOKEN_2022_PROGRAM = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
 
-async function callSolanaRpc<T>(method: string, params: unknown[]): Promise<{ result: T; endpoint: string }> {
-  const quota = globalRpcLimiter.tryConsume(method, 1);
-  if (!quota.allowed) {
-    throw new Error(`SOLANA_RPC_RATE_LIMITED: retry after ${quota.retryAfterSec}s`);
-  }
-  const endpoints = [
-    process.env.SOLANA_RPC_URL?.trim() || DEFAULT_RPC_URL,
-    FALLBACK_RPC_URL,
-  ];
-  let lastError: Error | null = null;
+async function callSolanaRpc<T>(method: string, params: unknown[]): Promise<T> {
+  const configured = process.env.SOLANA_RPC_URL?.trim();
+  const endpoints = configured
+    ? [configured, FALLBACK_RPC_URL]
+    : [DEFAULT_RPC_URL, FALLBACK_RPC_URL];
+
+  let lastPublicError = "SOLANA_RPC_UNAVAILABLE";
   for (const endpoint of endpoints) {
+    const quota = globalRpcLimiter.tryConsume("rpc-global", 1);
+    if (!quota.allowed) {
+      throw new Error(`SOLANA_RPC_RATE_LIMITED: retry after ${quota.retryAfterSec}s`);
+    }
     try {
       const res = await fetch(endpoint, {
         method: "POST",
@@ -27,23 +28,27 @@ async function callSolanaRpc<T>(method: string, params: unknown[]): Promise<{ re
         signal: AbortSignal.timeout(12_000),
       });
       if (res.status === 429) {
-        lastError = new Error(`RPC 429 on ${endpoint}`);
+        lastPublicError = "SOLANA_RPC_UPSTREAM_429";
         continue;
       }
       if (!res.ok) {
-        lastError = new Error(`RPC HTTP ${res.status} on ${endpoint}`);
+        lastPublicError = `SOLANA_RPC_HTTP_${res.status}`;
         continue;
       }
-      const json = (await res.json()) as { result?: T; error?: { message?: string } };
+      const json = (await res.json()) as { result?: T; error?: { code?: number; message?: string } };
       if (json.error) {
-        throw new Error(json.error.message ?? "Unknown Solana RPC error");
+        throw new Error(json.error.message ?? "SOLANA_RPC_METHOD_ERROR");
       }
-      return { result: json.result as T, endpoint };
+      return json.result as T;
     } catch (err) {
-      lastError = err instanceof Error ? err : new Error(String(err));
+      if (err instanceof Error && err.message.startsWith("SOLANA_RPC_")) {
+        lastPublicError = err.message;
+      } else {
+        lastPublicError = "SOLANA_RPC_NETWORK_ERROR";
+      }
     }
   }
-  throw lastError ?? new Error("Solana RPC failed");
+  throw new Error(lastPublicError);
 }
 
 interface ParsedMintAccount {
@@ -77,7 +82,7 @@ interface ParsedMintAccount {
 
 export async function fetchMintMetadata(mint: string, symbol: string): Promise<MintMetadata> {
   return await serverCache.getOrRun(`mint:${mint}`, 600_000, async () => {
-    const { result, endpoint } = await callSolanaRpc<ParsedMintAccount>("getAccountInfo", [
+    const result = await callSolanaRpc<ParsedMintAccount>("getAccountInfo", [
       mint,
       { encoding: "jsonParsed" },
     ]);
@@ -95,11 +100,24 @@ export async function fetchMintMetadata(mint: string, symbol: string): Promise<M
     let transferFeeMaxAtomic: string | null = null;
     if (tokenProgram === "token-2022" && Array.isArray(info?.extensions)) {
       const feeExt = info.extensions.find((e) => e.extension === "transferFeeConfig");
-      const activeFee = feeExt?.state?.newerTransferFee ?? feeExt?.state?.olderTransferFee;
-      if (activeFee && typeof activeFee.transferFeeBasisPoints === "number") {
-        transferFeeBps = activeFee.transferFeeBasisPoints;
-        transferFeeMaxAtomic =
-          activeFee.maximumFee !== undefined ? String(activeFee.maximumFee) : null;
+      const newer = feeExt?.state?.newerTransferFee;
+      const older = feeExt?.state?.olderTransferFee;
+      if (newer || older) {
+        let activeFee = older ?? newer;
+        try {
+          const epochInfo = await callSolanaRpc<{ epoch?: number }>("getEpochInfo", []);
+          const currentEpoch = typeof epochInfo?.epoch === "number" ? epochInfo.epoch : null;
+          if (currentEpoch !== null && newer && typeof newer.epoch === "number") {
+            activeFee = currentEpoch >= newer.epoch ? newer : (older ?? newer);
+          }
+        } catch {
+          activeFee = undefined;
+        }
+        if (activeFee && typeof activeFee.transferFeeBasisPoints === "number") {
+          transferFeeBps = activeFee.transferFeeBasisPoints;
+          transferFeeMaxAtomic =
+            activeFee.maximumFee !== undefined ? String(activeFee.maximumFee) : null;
+        }
       }
     }
 
@@ -111,7 +129,7 @@ export async function fetchMintMetadata(mint: string, symbol: string): Promise<M
       transferFeeBps,
       transferFeeMaxAtomic,
       verifiedAtSlot: result?.context?.slot ?? null,
-      rpcEndpoint: endpoint,
+      rpcProvider: "solana-mainnet-rpc",
     };
   });
 }
@@ -137,91 +155,96 @@ export async function verifySolanaTradeTransaction(
   txHash: string,
   expectedMint?: string
 ): Promise<RpcTradeReceipt> {
-  return await serverCache.getOrRun(`tx:${txHash}:${expectedMint ?? ""}`, 3_600_000, async () => {
-    const verifiedAt = new Date().toISOString();
-    try {
-      const { result } = await callSolanaRpc<ParsedTxResult | null>("getTransaction", [
-        txHash,
-        { encoding: "jsonParsed", maxSupportedTransactionVersion: 1 },
-      ]);
-      if (!result) {
+  return await serverCache.getOrRun(
+    `tx:${txHash}:${expectedMint ?? ""}`,
+    3_600_000,
+    async () => {
+      const verifiedAt = new Date().toISOString();
+      try {
+        const result = await callSolanaRpc<ParsedTxResult | null>("getTransaction", [
+          txHash,
+          { encoding: "jsonParsed", maxSupportedTransactionVersion: 1 },
+        ]);
+        if (!result) {
+          return {
+            txHash,
+            cluster: "mainnet-beta",
+            verifiedAt,
+            slot: null,
+            err: null,
+            status: "NOT_FOUND",
+            mintMatched: false,
+            prePostBalanceCount: 0,
+            observedMintDeltaAtomic: null,
+            note: "Transaction not returned by public RPC (pruned or invalid signature).",
+          };
+        }
+        const pre = result.meta?.preTokenBalances ?? [];
+        const post = result.meta?.postTokenBalances ?? [];
+        const prePostBalanceCount = Math.max(pre.length, post.length);
+
+        let mintSeen = false;
+        let maxAbsDelta = 0n;
+
+        if (expectedMint) {
+          const byIdx = new Map<number, { pre: bigint; post: bigint }>();
+          for (const p of pre) {
+            if (p.mint !== expectedMint) continue;
+            mintSeen = true;
+            byIdx.set(p.accountIndex, {
+              pre: BigInt(p.uiTokenAmount?.amount ?? "0"),
+              post: 0n,
+            });
+          }
+          for (const p of post) {
+            if (p.mint !== expectedMint) continue;
+            mintSeen = true;
+            const prev = byIdx.get(p.accountIndex) ?? { pre: 0n, post: 0n };
+            prev.post = BigInt(p.uiTokenAmount?.amount ?? "0");
+            byIdx.set(p.accountIndex, prev);
+          }
+          for (const entry of byIdx.values()) {
+            const diff = entry.post >= entry.pre ? entry.post - entry.pre : entry.pre - entry.post;
+            if (diff > maxAbsDelta) maxAbsDelta = diff;
+          }
+        }
+
+        const succeeded = result.meta?.err === null;
+        const hasNonZeroMintDelta = !expectedMint || (mintSeen && maxAbsDelta > 0n);
+        const status: RpcTradeReceipt["status"] =
+          succeeded && hasNonZeroMintDelta ? "VERIFIED_ONCHAIN" : "SIGNATURE_ONLY";
+
+        return {
+          txHash,
+          cluster: "mainnet-beta",
+          verifiedAt,
+          slot: typeof result.slot === "number" ? result.slot : null,
+          err: result.meta?.err ?? null,
+          status,
+          mintMatched: mintSeen && maxAbsDelta > 0n,
+          prePostBalanceCount,
+          observedMintDeltaAtomic: mintSeen ? maxAbsDelta.toString() : null,
+          note:
+            status === "VERIFIED_ONCHAIN"
+              ? `Confirmed on Solana mainnet slot ${result.slot} with err=null and non-zero SPL balance delta (${maxAbsDelta.toString()} atomic).`
+              : `Transaction found at slot ${result.slot ?? "unknown"}, but non-zero balance delta for the expected mint was not observed.`,
+        };
+      } catch (err) {
         return {
           txHash,
           cluster: "mainnet-beta",
           verifiedAt,
           slot: null,
-          err: null,
-          status: "NOT_FOUND",
+          err: err instanceof Error ? err.message : "SOLANA_RPC_ERROR",
+          status: "RPC_ERROR",
           mintMatched: false,
           prePostBalanceCount: 0,
           observedMintDeltaAtomic: null,
-          note: "Transaction not returned by public RPC (pruned or invalid signature).",
+          note: err instanceof Error ? err.message : "SOLANA_RPC_ERROR",
         };
       }
-      const pre = result.meta?.preTokenBalances ?? [];
-      const post = result.meta?.postTokenBalances ?? [];
-      const prePostBalanceCount = Math.max(pre.length, post.length);
-
-      let mintMatched = false;
-      let maxAbsDelta = 0n;
-
-      if (expectedMint) {
-        const byIdx = new Map<number, { pre: bigint; post: bigint }>();
-        for (const p of pre) {
-          if (p.mint !== expectedMint) continue;
-          mintMatched = true;
-          byIdx.set(p.accountIndex, {
-            pre: BigInt(p.uiTokenAmount?.amount ?? "0"),
-            post: 0n,
-          });
-        }
-        for (const p of post) {
-          if (p.mint !== expectedMint) continue;
-          mintMatched = true;
-          const prev = byIdx.get(p.accountIndex) ?? { pre: 0n, post: 0n };
-          prev.post = BigInt(p.uiTokenAmount?.amount ?? "0");
-          byIdx.set(p.accountIndex, prev);
-        }
-        for (const entry of byIdx.values()) {
-          const diff = entry.post >= entry.pre ? entry.post - entry.pre : entry.pre - entry.post;
-          if (diff > maxAbsDelta) maxAbsDelta = diff;
-        }
-      }
-
-      const succeeded = result.meta?.err === null;
-      const status: RpcTradeReceipt["status"] =
-        succeeded && (!expectedMint || mintMatched)
-          ? "VERIFIED_ONCHAIN"
-          : "SIGNATURE_ONLY";
-
-      return {
-        txHash,
-        cluster: "mainnet-beta",
-        verifiedAt,
-        slot: typeof result.slot === "number" ? result.slot : null,
-        err: result.meta?.err ?? null,
-        status,
-        mintMatched,
-        prePostBalanceCount,
-        observedMintDeltaAtomic: mintMatched ? maxAbsDelta.toString() : null,
-        note:
-          status === "VERIFIED_ONCHAIN"
-            ? `Confirmed on Solana mainnet slot ${result.slot} with err=null and verified SPL balance delta.`
-            : `Transaction found at slot ${result.slot ?? "unknown"}, but expected mint balance attribution could not be isolated.`,
-      };
-    } catch (err) {
-      return {
-        txHash,
-        cluster: "mainnet-beta",
-        verifiedAt,
-        slot: null,
-        err: err instanceof Error ? err.message : String(err),
-        status: "RPC_ERROR",
-        mintMatched: false,
-        prePostBalanceCount: 0,
-        observedMintDeltaAtomic: null,
-        note: err instanceof Error ? err.message : String(err),
-      };
-    }
-  });
+    },
+    // Never cache transient RPC errors so user Retry works immediately
+    (receipt) => receipt.status !== "RPC_ERROR"
+  );
 }
