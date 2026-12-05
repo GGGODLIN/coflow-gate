@@ -56,7 +56,7 @@ export function CertificateBar({ certificate }: CertificateBarProps) {
               Offline Proof Certificate ({certificate.schemaVersion})
             </div>
             <div className="text-xs text-slate-400">
-              Every displayed metric recomputes from embedded raw inputs via shared BigInt core — 0 API keys, 0 network calls.
+              Deterministic gate metrics recompute from embedded raw inputs via shared BigInt core — 0 API keys, 0 network calls (embedded RPC receipts are provenance snapshots).
             </div>
           </div>
         </div>

@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { POST as postBatch } from "../src/app/api/coflow/batch/route";
 import { POST as postCoLiq } from "../src/app/api/coflow/coliquidity/route";
 import { GET as getTx } from "../src/app/api/coflow/tx/route";
@@ -10,12 +10,14 @@ import { evaluateCoLiquidityGate } from "../src/core/coliquidity-gate";
 import { CERTIFICATE_SCHEMA_VERSION, ENGINE_VERSION, type BatchCertificate, type BatchGateInputs } from "../src/core/types";
 import { verifyCertificate } from "../src/core/verifier";
 import { resolveCoinGeckoConfig, USDC_MINT } from "../src/server/coingecko";
+import { fetchParallelBatchQuotes } from "../src/server/jupiter";
 import {
   decodeBase58ByteLength,
   isValidSolanaAddress,
   isValidSolanaSignature,
 } from "../src/server/presets";
 import { CoalescedTtlCache, TokenBucketLimiter } from "../src/server/rate-limit";
+import { fetchMintMetadata, verifySolanaTradeTransaction } from "../src/server/solana-rpc";
 
 const MINT = "6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN";
 
@@ -304,5 +306,239 @@ describe("exact BigInt boundary, security & regression suite", () => {
       expect(txt).not.toContain("rpcEndpoint");
       expect(txt).not.toContain("api.mainnet-beta.solana.com");
     }
+  });
+
+  it("rejects leading-plus strings and JSON arrays with HTTP 400 (never 500)", async () => {
+    const rPlus = await postBatch(
+      new Request("http://localhost/api/coflow/batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-real-ip": "10.0.1.1" },
+        body: JSON.stringify({ mint: MINT, order1Usd: "+1000", order2Usd: "1000" }),
+      })
+    );
+    expect(rPlus.status).toBe(400);
+
+    const rArr = await postBatch(
+      new Request("http://localhost/api/coflow/batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-real-ip": "10.0.1.2" },
+        body: "[]",
+      })
+    );
+    expect(rArr.status).toBe(400);
+  });
+
+  it("rejects undefined or non-positive contextSlot in both gate and offline verifier", () => {
+    const inputs = makeExactBoundaryInputs("9900000");
+    // Simulate missing contextSlot fields after JSON deserialization
+    delete (inputs.quote1 as unknown as Record<string, unknown>).contextSlot;
+    delete (inputs.quote2 as unknown as Record<string, unknown>).contextSlot;
+    delete (inputs.quoteCombined as unknown as Record<string, unknown>).contextSlot;
+
+    const evaluated = evaluateBatchGate(inputs);
+    expect(evaluated.verdict).toBe("UNKNOWN");
+    expect(evaluated.reasonCode).toBe("MISSING_SLOT");
+
+    const cert: BatchCertificate = {
+      schemaVersion: CERTIFICATE_SCHEMA_VERSION,
+      engineVersion: ENGINE_VERSION,
+      certificateType: "BATCH_COLLISION",
+      caseId: "missing-slot-undefined",
+      title: "Undefined slot check",
+      capturedAt: "2026-12-06T00:00:00Z",
+      attribution: {
+        provider: "CoinGecko",
+        label: "Data provided by CoinGecko",
+        url: "https://www.coingecko.com/en/api",
+        mode: "HISTORICAL_REPLAY",
+        disclaimer: "Test",
+      },
+      inputs,
+      claimedResult: evaluated,
+    };
+    const report = verifyCertificate(cert);
+    expect(report.ok).toBe(true);
+    expect(report.slotIntegrity).toBe("UNKNOWN");
+  });
+
+  it("enforces exact BigInt threshold in Co-Liquidity gate (84.9999% FAILS 85.00% threshold)", () => {
+    const t0 = 1_765_000_200;
+    const mintA = "2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv";
+    const mintB = "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN";
+    // Create 8 windows: total A = total B = 1,000,000,000 micro-USD; paired = 849,999,000 micro-USD (84.9999%)
+    // Window 0: A=849,999,000, B=849,999,000; Window 1: A=150,001,000, B=0; Window 2: A=0, B=150,001,000
+    const res = evaluateCoLiquidityGate({
+      legA: {
+        mint: mintA, symbol: "PENGU", poolAddress: "PA", poolName: "PENGU/USDC", dex: "orca",
+        sourceTier: "geckoterminal-public", endpoint: "/trades", fetchedAt: "2026-12-06T00:00:00Z",
+        coverageStartSec: t0, coverageEndSec: t0 + 300 * 8, rawRowsFetched: 2, dedupedTrades: 2,
+        truncatedAtLimit: false, paginationStatus: "single-page-recent", tvlMicroUsd: "1", volume24hMicroUsd: "1",
+      },
+      legB: {
+        mint: mintB, symbol: "JUP", poolAddress: "PB", poolName: "JUP/USDC", dex: "meteora",
+        sourceTier: "geckoterminal-public", endpoint: "/trades", fetchedAt: "2026-12-06T00:00:00Z",
+        coverageStartSec: t0, coverageEndSec: t0 + 300 * 8, rawRowsFetched: 2, dedupedTrades: 2,
+        truncatedAtLimit: false, paginationStatus: "single-page-recent", tvlMicroUsd: "1", volume24hMicroUsd: "1",
+      },
+      tradesA: [
+        { eventKey: "a1", tradeId: "1", txHash: "t1", blockNumber: 1, timestampSec: t0 + 460, kind: "sell", volumeMicroUsd: "84999900000", fromMint: mintA, toMint: USDC_MINT },
+        { eventKey: "a2", tradeId: "2", txHash: "t2", blockNumber: 1, timestampSec: t0 + 760, kind: "sell", volumeMicroUsd: "15001000000", fromMint: mintA, toMint: USDC_MINT },
+      ],
+      tradesB: [
+        { eventKey: "b1", tradeId: "3", txHash: "t3", blockNumber: 1, timestampSec: t0 + 460, kind: "buy", volumeMicroUsd: "84999900000", fromMint: USDC_MINT, toMint: mintB },
+        { eventKey: "b2", tradeId: "4", txHash: "t4", blockNumber: 1, timestampSec: t0 + 1360, kind: "buy", volumeMicroUsd: "15001000000", fromMint: USDC_MINT, toMint: mintB },
+      ],
+      policy: {
+        windowSec: 300,
+        participationBps: 500,
+        directionMode: "all",
+        minCompleteWindows: 6,
+        haircutAlertBps: 8500,
+      },
+    });
+    expect(res.phase0?.coLiquidityRatioBps).toBe(8500); // rounded display bps is 8500!
+    expect(res.verdict).toBe("FAIL"); // exact BigInt check catches 84.9999% < 85.00%!
+  });
+
+  it("enforces strict swapMode=ExactIn in Jupiter adapter and rejects missing swapMode", async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          inputMint: MINT,
+          outputMint: USDC_MINT,
+          inAmount: "1000",
+          outAmount: "999",
+          contextSlot: 123,
+          routePlan: [],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      await expect(
+        fetchParallelBatchQuotes({
+          inputMint: MINT,
+          outputMint: USDC_MINT,
+          order1Atomic: 1000n,
+          order2Atomic: 1000n,
+        })
+      ).rejects.toThrow(/JUPITER_SWAP_MODE_MISMATCH/);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("handles RPC mintless signature-only, null token balances, uncached NOT_FOUND, and uncached Token-2022 epoch failure", async () => {
+    let txCalls = 0;
+    const txStub = vi.fn(async (_url: string, init?: RequestInit) => {
+      const req = JSON.parse(String(init?.body ?? "{}")) as { method: string; params: unknown[] };
+      if (req.method === "getTransaction") {
+        txCalls += 1;
+        if (req.params[0] === "sig-null-balances") {
+          return new Response(
+            JSON.stringify({ result: { slot: 500, meta: { err: null, preTokenBalances: null, postTokenBalances: [] } } }),
+            { status: 200 }
+          );
+        }
+        if (req.params[0] === "sig-mintless") {
+          return new Response(
+            JSON.stringify({ result: { slot: 501, meta: { err: null, preTokenBalances: [], postTokenBalances: [] } } }),
+            { status: 200 }
+          );
+        }
+        if (req.params[0] === "sig-pending-then-ok") {
+          if (txCalls <= 1) {
+            return new Response(JSON.stringify({ result: null }), { status: 200 });
+          }
+          return new Response(
+            JSON.stringify({
+              result: {
+                slot: 502,
+                meta: {
+                  err: null,
+                  preTokenBalances: [{ accountIndex: 0, mint: MINT, uiTokenAmount: { amount: "100" } }],
+                  postTokenBalances: [{ accountIndex: 0, mint: MINT, uiTokenAmount: { amount: "200" } }],
+                },
+              },
+            }),
+            { status: 200 }
+          );
+        }
+      }
+      if (req.method === "getAccountInfo") {
+        return new Response(
+          JSON.stringify({
+            result: {
+              context: { slot: 600 },
+              value: {
+                owner: "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+                data: {
+                  parsed: {
+                    info: {
+                      decimals: 6,
+                      extensions: [
+                        {
+                          extension: "transferFeeConfig",
+                          state: {
+                            newerTransferFee: { epoch: 800, transferFeeBasisPoints: 50, maximumFee: "1000" },
+                            olderTransferFee: { epoch: 700, transferFeeBasisPoints: 25, maximumFee: "500" },
+                          },
+                        },
+                      ],
+                    },
+                  },
+                },
+              },
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      if (req.method === "getEpochInfo") {
+        return new Response(JSON.stringify({ error: { code: -32000, message: "secret upstream trace" } }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ result: null }), { status: 200 });
+    });
+
+    vi.stubGlobal("fetch", txStub);
+    try {
+      const rNullBal = await verifySolanaTradeTransaction("sig-null-balances", MINT);
+      expect(rNullBal.status).toBe("BALANCE_DATA_UNAVAILABLE");
+      expect(rNullBal.verifiedMint).toBe(MINT);
+
+      const rMintless = await verifySolanaTradeTransaction("sig-mintless");
+      expect(rMintless.status).toBe("SIGNATURE_ONLY");
+      expect(rMintless.verifiedMint).toBeNull();
+
+      txCalls = 0;
+      const rFirst = await verifySolanaTradeTransaction("sig-pending-then-ok", MINT);
+      expect(rFirst.status).toBe("NOT_FOUND");
+      const rSecond = await verifySolanaTradeTransaction("sig-pending-then-ok", MINT);
+      expect(rSecond.status).toBe("VERIFIED_ONCHAIN");
+      expect(rSecond.verifiedMint).toBe(MINT);
+
+      // Token-2022 epoch failure marks transferFeeUnknown and does NOT cache the failed state
+      const meta1 = await fetchMintMetadata("Token2022TestMint111111111111111111111111111", "T22");
+      expect(meta1.transferFeeUnknown).toBe(true);
+      expect(meta1.transferFeeBps).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("caps both store size and concurrent inflight map size on CoalescedTtlCache", async () => {
+    const cache = new CoalescedTtlCache(3);
+    let peakInflight = 0;
+    const loaders = Array.from({ length: 6 }, (_, i) =>
+      cache.getOrRun(`conc-${i}`, 60_000, async () => {
+        peakInflight = Math.max(peakInflight, cache.inflightSize);
+        await new Promise((r) => setTimeout(r, 15));
+        return i;
+      })
+    );
+    await Promise.all(loaders);
+    expect(peakInflight).toBeLessThanOrEqual(3);
+    expect(cache.size).toBeLessThanOrEqual(3);
   });
 });

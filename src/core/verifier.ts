@@ -1,4 +1,4 @@
-import { evaluateBatchGate } from "./batch-gate";
+import { evaluateBatchGate, isValidSolanaSlot } from "./batch-gate";
 import { evaluateCoLiquidityGate } from "./coliquidity-gate";
 import {
   CERTIFICATE_SCHEMA_VERSION,
@@ -110,15 +110,21 @@ export function verifyCertificate(raw: unknown): VerificationReport {
       const s2 = batchCert.inputs.quote2.contextSlot;
       const sC = batchCert.inputs.quoteCombined.contextSlot;
       const slotIntegrity: VerificationReport["slotIntegrity"] =
-        s1 === null || s2 === null || sC === null || s1 !== s2 || s1 !== sC
+        !isValidSolanaSlot(s1) ||
+        !isValidSolanaSlot(s2) ||
+        !isValidSolanaSlot(sC) ||
+        s1 !== s2 ||
+        s1 !== sC
           ? "UNKNOWN"
           : "PASS";
       const ok = mismatch === null;
       const notes = [
-        `Arithmetic replay verified from embedded raw Jupiter quotes & CoinGecko ref price (${batchCert.engineVersion ?? "coflow-gate"}).`,
+        ok
+          ? `Arithmetic replay verified from embedded raw Jupiter quotes & CoinGecko ref price (${batchCert.engineVersion ?? "coflow-gate"}).`
+          : `Arithmetic replay FAILED: recomputed result differs from claimedResult at ${mismatch.field}.`,
         slotIntegrity === "PASS"
           ? `Pinned Solana contextSlot: ${s1} (${recomputed.routeAttribution}).`
-          : `Slot integrity inconclusive (slots: ${s1}/${s2}/${sC}; gate verdict=${recomputed.verdict}).`,
+          : `Slot integrity inconclusive (slots: ${String(s1)}/${String(s2)}/${String(sC)}; gate verdict=${recomputed.verdict}).`,
         "Upstream live quote authenticity is not re-fetched offline; replay proves deterministic computation from embedded raw inputs.",
       ];
       return {
@@ -147,9 +153,11 @@ export function verifyCertificate(raw: unknown): VerificationReport {
         ? coliqCert.sampleRpcReceipts.length
         : 0;
       const notes = [
-        `Arithmetic replay verified ${recomputed.phase0?.completeWindowCount ?? 0} complete phase-0 windows and ${recomputed.phaseHalf?.completeWindowCount ?? 0} shifted windows from ${coliqCert.inputs.tradesA.length}+${coliqCert.inputs.tradesB.length} raw trades.`,
+        ok
+          ? `Arithmetic replay verified ${recomputed.phase0?.completeWindowCount ?? 0} complete phase-0 windows and ${recomputed.phaseHalf?.completeWindowCount ?? 0} shifted windows from ${coliqCert.inputs.tradesA.length}+${coliqCert.inputs.tradesB.length} raw trades.`
+          : `Arithmetic replay FAILED: recomputed co-liquidity result differs from claimedResult at ${mismatch.field}.`,
         `Deduped by (source, network, pool, tradeId): removed ${recomputed.dedupRemovedA} (Leg A) and ${recomputed.dedupRemovedB} (Leg B).`,
-        `Embedded RPC receipts (${receiptCount}): informational only — not re-queried offline.`,
+        `Embedded RPC receipts (${receiptCount}): provenance snapshots only — not re-queried offline.`,
       ];
       return {
         ok,

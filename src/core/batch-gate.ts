@@ -55,6 +55,10 @@ function classifyRouteAttribution(
   };
 }
 
+export function isValidSolanaSlot(slot: unknown): slot is number {
+  return typeof slot === "number" && Number.isSafeInteger(slot) && slot > 0;
+}
+
 function computeNotionalMicroUsdc(
   atomicAmount: bigint,
   decimals: number,
@@ -86,9 +90,11 @@ export function evaluateBatchGate(inputs: BatchGateInputs): BatchGateResult {
   );
 
   const token2022FeeWarning =
-    token.tokenProgram === "token-2022" && token.transferFeeBps && token.transferFeeBps > 0
-      ? `Token-2022 transfer fee active (${(token.transferFeeBps / 100).toFixed(2)}%, cap ${token.transferFeeMaxAtomic ?? "unknown"} atomic); split orders incur separate per-transfer rounding.`
-      : null;
+    token.tokenProgram === "token-2022" && token.transferFeeUnknown
+      ? "Token-2022 transferFeeConfig present, but active Solana epoch could not be confirmed; transfer fee impact is unknown."
+      : token.tokenProgram === "token-2022" && token.transferFeeBps && token.transferFeeBps > 0
+        ? `Token-2022 transfer fee active (${(token.transferFeeBps / 100).toFixed(2)}%, cap ${token.transferFeeMaxAtomic ?? "unknown"} atomic); split orders incur separate per-transfer rounding.`
+        : null;
 
   const baseResult: BatchGateResult = {
     verdict: "UNKNOWN",
@@ -151,9 +157,9 @@ export function evaluateBatchGate(inputs: BatchGateInputs): BatchGateResult {
   }
 
   if (
-    quote1.contextSlot === null ||
-    quote2.contextSlot === null ||
-    quoteCombined.contextSlot === null
+    !isValidSolanaSlot(quote1.contextSlot) ||
+    !isValidSolanaSlot(quote2.contextSlot) ||
+    !isValidSolanaSlot(quoteCombined.contextSlot)
   ) {
     return { ...baseResult, verdict: "UNKNOWN", reasonCode: "MISSING_SLOT" };
   }

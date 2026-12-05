@@ -235,8 +235,14 @@ export function evaluateCoLiquidityGate(inputs: CoLiquidityInputs): CoLiquidityR
   const worstPhaseRatioBps = Math.min(r0, rHalf);
   const phaseSpreadBps = Math.abs(r0 - rHalf);
 
-  const below0 = r0 < policy.haircutAlertBps;
-  const belowHalf = rHalf < policy.haircutAlertBps;
+  // Exact BigInt cross-multiplication boundary so rounded display bps never leaks a PASS
+  const alertBps = BigInt(policy.haircutAlertBps);
+  const below0 =
+    parseAtomic(phase0.pairedCapMicroUsd, "phase0.pairedCapMicroUsd") * 10_000n <
+    parseAtomic(phase0.marginalCapMicroUsd, "phase0.marginalCapMicroUsd") * alertBps;
+  const belowHalf =
+    parseAtomic(phaseHalf.pairedCapMicroUsd, "phaseHalf.pairedCapMicroUsd") * 10_000n <
+    parseAtomic(phaseHalf.marginalCapMicroUsd, "phaseHalf.marginalCapMicroUsd") * alertBps;
 
   let verdict: CoLiquidityResult["verdict"] = "PASS";
   let reasonCode: CoLiquidityResult["reasonCode"] = "OK";

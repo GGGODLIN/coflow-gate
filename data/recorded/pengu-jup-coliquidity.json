@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0.0",
-  "engineVersion": "coflow-gate/1.0.0",
+  "engineVersion": "coflow-gate/1.1.0",
   "certificateType": "COLIQUIDITY_ALIGNMENT",
   "caseId": "pengu-jup-coliquidity",
   "title": "PENGU / USDC -> JUP / USDC Two-Leg Co-Liquidity Alignment",
@@ -7155,7 +7155,8 @@
       "mintMatched": true,
       "prePostBalanceCount": 9,
       "observedMintDeltaAtomic": "351044313380",
-      "note": "Confirmed on Solana mainnet slot 477827887 with err=null and verified SPL balance delta."
+      "note": "Confirmed on Solana mainnet slot 477827887 with err=null and verified SPL balance delta.",
+      "verifiedMint": "2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv"
     },
     {
       "txHash": "7EisvkEBLzFkrFRB7fCBMVoNVNieYuaSHrf2VB2bpwf7kFbHyGPNLkMEE9649zhhPhx3ny3i8nL5VM7tqUbsxgi",
@@ -7167,7 +7168,8 @@
       "mintMatched": true,
       "prePostBalanceCount": 4,
       "observedMintDeltaAtomic": "19987",
-      "note": "Confirmed on Solana mainnet slot 477827444 with err=null and verified SPL balance delta."
+      "note": "Confirmed on Solana mainnet slot 477827444 with err=null and verified SPL balance delta.",
+      "verifiedMint": "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN"
     },
     {
       "txHash": "36Uhv1xbm5QFcEHeKvM6Ec12zx66XpPMPdwTpZV72FVTWexLa3HEvudPyVEAY2ZFjtNPdSff9wyAP5Wp3gGUZ9YM",
@@ -7179,7 +7181,8 @@
       "mintMatched": true,
       "prePostBalanceCount": 9,
       "observedMintDeltaAtomic": "193177738205",
-      "note": "Confirmed on Solana mainnet slot 477829004 with err=null and verified SPL balance delta."
+      "note": "Confirmed on Solana mainnet slot 477829004 with err=null and verified SPL balance delta.",
+      "verifiedMint": "2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv"
     },
     {
       "txHash": "4C2kJcsXFZFF4yJSxQKvsX69HhcfDR3kzNjJDC1n5ao1vXh5prkEjcQPsxg4EQpkUP5x48qwExknCytw3cnM492J",
@@ -7191,7 +7194,8 @@
       "mintMatched": true,
       "prePostBalanceCount": 4,
       "observedMintDeltaAtomic": "992470421",
-      "note": "Confirmed on Solana mainnet slot 477829058 with err=null and verified SPL balance delta."
+      "note": "Confirmed on Solana mainnet slot 477829058 with err=null and verified SPL balance delta.",
+      "verifiedMint": "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN"
     },
     {
       "txHash": "H6hhwDXL2H3wE5CAjCCcvZL9VMJKQCMGHnT3hpH4R3qZzRgDVjof7B8gPcgzJv2ojuVzJzHwvXXwzXu5xDf1DbA",
@@ -7203,7 +7207,8 @@
       "mintMatched": true,
       "prePostBalanceCount": 7,
       "observedMintDeltaAtomic": "78169323844",
-      "note": "Confirmed on Solana mainnet slot 477830363 with err=null and verified SPL balance delta."
+      "note": "Confirmed on Solana mainnet slot 477830363 with err=null and verified SPL balance delta.",
+      "verifiedMint": "2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv"
     }
   ]
 }

@@ -31,6 +31,10 @@ export class TokenBucketLimiter {
     }
   }
 
+  get size(): number {
+    return this.buckets.size;
+  }
+
   tryConsume(key: string, cost = 1): { allowed: boolean; retryAfterSec: number } {
     const now = Date.now();
     if (!this.buckets.has(key)) {
@@ -82,6 +86,14 @@ export class CoalescedTtlCache {
     }
   }
 
+  get size(): number {
+    return this.store.size;
+  }
+
+  get inflightSize(): number {
+    return this.inflight.size;
+  }
+
   async getOrRun<T>(
     key: string,
     ttlMs: number,
@@ -99,6 +111,16 @@ export class CoalescedTtlCache {
     const existing = this.inflight.get(key);
     if (existing) {
       return (await existing) as T;
+    }
+    // Bound concurrent inflight keys to maxEntries to prevent unbounded memory under key churn
+    if (this.inflight.size >= this.maxEntries) {
+      const val = await loader();
+      if (shouldCache(val)) {
+        const ts = Date.now();
+        this.prune(ts);
+        this.store.set(key, { value: val, expiresAt: ts + ttlMs });
+      }
+      return val;
     }
     const promise = loader()
       .then((val) => {

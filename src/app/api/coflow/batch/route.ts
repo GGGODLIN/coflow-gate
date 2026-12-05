@@ -23,17 +23,42 @@ import { fetchMintMetadata } from "@/server/solana-rpc";
 
 export const runtime = "nodejs";
 
-function parseStrictFiniteNumber(
+function parseStrictPositiveUsdToMicro(
+  raw: unknown,
+  minMicro: bigint,
+  maxMicro: bigint
+): bigint | null {
+  let canonical: string;
+  if (typeof raw === "number") {
+    if (!Number.isFinite(raw) || raw <= 0) return null;
+    canonical = raw.toFixed(6).replace(/\.?0+$/, "");
+  } else if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!/^\d+(?:\.\d{1,6})?$/.test(trimmed)) return null;
+    canonical = trimmed;
+  } else {
+    return null;
+  }
+  try {
+    const micro = parseDecimalToMicro(canonical);
+    if (micro < minMicro || micro > maxMicro) return null;
+    return micro;
+  } catch {
+    return null;
+  }
+}
+
+function parseStrictFiniteInt(
   raw: unknown,
   min: number,
   max: number,
-  defaultVal?: number
+  defaultVal: number
 ): number | null {
-  if (raw === undefined) return defaultVal ?? null;
+  if (raw === undefined) return defaultVal;
   if (typeof raw !== "number" && typeof raw !== "string") return null;
-  if (typeof raw === "string" && raw.trim() === "") return null;
+  if (typeof raw === "string" && !/^\d+$/.test(raw.trim())) return null;
   const n = Number(raw);
-  if (!Number.isFinite(n) || n < min || n > max) return null;
+  if (!Number.isSafeInteger(n) || n < min || n > max) return null;
   return n;
 }
 
@@ -73,27 +98,24 @@ export async function POST(request: Request) {
     );
   }
 
-  const order1Usd = parseStrictFiniteNumber(body.order1Usd, 100, 5_000_000);
-  const order2Usd = parseStrictFiniteNumber(body.order2Usd, 100, 5_000_000);
-  const maxBatchPenaltyBps = parseStrictFiniteNumber(body.maxBatchPenaltyBps, 1, 5000, 100);
-  const maxRefDiscountBps = parseStrictFiniteNumber(body.maxRefDiscountBps, 1, 5000, 300);
+  const MIN_USD_MICRO = 100_000_000n; // $100
+  const MAX_USD_MICRO = 5_000_000_000_000n; // $5,000,000
+  const order1MicroUsd = parseStrictPositiveUsdToMicro(body.order1Usd, MIN_USD_MICRO, MAX_USD_MICRO);
+  const order2MicroUsd = parseStrictPositiveUsdToMicro(body.order2Usd, MIN_USD_MICRO, MAX_USD_MICRO);
+  const maxBatchPenaltyBps = parseStrictFiniteInt(body.maxBatchPenaltyBps, 1, 5000, 100);
+  const maxRefDiscountBps = parseStrictFiniteInt(body.maxRefDiscountBps, 1, 5000, 300);
 
-  if (order1Usd === null || order2Usd === null) {
+  if (order1MicroUsd === null || order2MicroUsd === null) {
     return NextResponse.json(
       {
         error: "INVALID_AMOUNT",
-        message: "Each order leg must be a finite number between $100 and $5,000,000 USD notional.",
+        message: "Each order leg must be an unsigned decimal between $100 and $5,000,000 USD notional (up to 6 decimal places).",
       },
       { status: 400 }
     );
   }
 
-  if (
-    maxBatchPenaltyBps === null ||
-    maxRefDiscountBps === null ||
-    !Number.isInteger(maxBatchPenaltyBps) ||
-    !Number.isInteger(maxRefDiscountBps)
-  ) {
+  if (maxBatchPenaltyBps === null || maxRefDiscountBps === null) {
     return NextResponse.json(
       {
         error: "INVALID_POLICY",
@@ -103,12 +125,6 @@ export async function POST(request: Request) {
     );
   }
 
-  const order1MicroUsd = parseDecimalToMicro(
-    typeof body.order1Usd === "string" ? body.order1Usd : order1Usd.toString()
-  );
-  const order2MicroUsd = parseDecimalToMicro(
-    typeof body.order2Usd === "string" ? body.order2Usd : order2Usd.toString()
-  );
   const symbol = symbolForMint(mint);
   const safeSlug = safeSlugForMint(mint);
 

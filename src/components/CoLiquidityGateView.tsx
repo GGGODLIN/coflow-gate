@@ -41,12 +41,14 @@ export function CoLiquidityGateView({
   const [rpcReceipts, setRpcReceipts] = useState<Record<string, RpcTradeReceipt>>(() => {
     const map: Record<string, RpcTradeReceipt> = {};
     for (const r of certificate.sampleRpcReceipts ?? []) {
-      map[`${r.txHash}:${inputs.legA.mint}`] = r;
-      map[`${r.txHash}:${inputs.legB.mint}`] = r;
+      if (r.verifiedMint) {
+        map[`${r.txHash}:${r.verifiedMint}`] = r;
+      }
     }
     return map;
   });
-  const [verifyingKey, setVerifyingKey] = useState<string | null>(null);
+  const [verifyingKeys, setVerifyingKeys] = useState<Record<string, boolean>>({});
+  const [verifyErrors, setVerifyErrors] = useState<Record<string, string>>({});
 
   const phaseData = activePhase === "0" ? res.phase0 : res.phaseHalf;
   const buckets = phaseData?.buckets ?? [];
@@ -88,18 +90,41 @@ export function CoLiquidityGateView({
   const handleVerifyTx = async (txHash: string, expectedMint: string) => {
     const key = `${txHash}:${expectedMint}`;
     const existing = rpcReceipts[key];
-    if (existing && existing.status !== "RPC_ERROR") return;
-    setVerifyingKey(key);
+    if (existing && existing.status === "VERIFIED_ONCHAIN") return;
+    if (verifyingKeys[key]) return;
+    setVerifyingKeys((prev) => ({ ...prev, [key]: true }));
+    setVerifyErrors((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
     try {
       const resp = await fetch(
         `/api/coflow/tx?tx=${encodeURIComponent(txHash)}&mint=${encodeURIComponent(expectedMint)}`
       );
-      if (resp.ok) {
-        const receipt = (await resp.json()) as RpcTradeReceipt;
-        setRpcReceipts((prev) => ({ ...prev, [key]: receipt }));
+      let payload: unknown = null;
+      try {
+        payload = await resp.json();
+      } catch {
+        payload = null;
       }
+      if (resp.ok && payload && typeof payload === "object") {
+        setRpcReceipts((prev) => ({ ...prev, [key]: payload as RpcTradeReceipt }));
+      } else {
+        const msg =
+          resp.status === 429
+            ? "Rate-limited (429); retry"
+            : `HTTP ${resp.status}; retry`;
+        setVerifyErrors((prev) => ({ ...prev, [key]: msg }));
+      }
+    } catch {
+      setVerifyErrors((prev) => ({ ...prev, [key]: "Network error; retry" }));
     } finally {
-      setVerifyingKey(null);
+      setVerifyingKeys((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
     }
   };
 
@@ -375,7 +400,7 @@ export function CoLiquidityGateView({
                                 <ExternalLink className="h-3 w-3" />
                               </a>
                             </span>
-                          ) : rec && rec.status !== "RPC_ERROR" ? (
+                          ) : rec && rec.status !== "RPC_ERROR" && rec.status !== "NOT_FOUND" ? (
                             <span className="inline-flex items-center gap-1.5 text-amber-300">
                               <AlertTriangle className="h-3 w-3 shrink-0" />
                               {rec.slot ? `slot ${rec.slot.toLocaleString("en-US")} ` : ""}({rec.status})
@@ -389,18 +414,26 @@ export function CoLiquidityGateView({
                               </a>
                             </span>
                           ) : tx ? (
-                            <button
-                              type="button"
-                              onClick={() => handleVerifyTx(tx, mintForTx)}
-                              disabled={verifyingKey === key}
-                              className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:border-emerald-500 hover:text-emerald-300"
-                            >
-                              {verifyingKey === key
-                                ? "Checking RPC..."
-                                : rec?.status === "RPC_ERROR"
-                                  ? `Retry ${tx.slice(0, 6)}…`
-                                  : `Verify ${tx.slice(0, 6)}…`}
-                            </button>
+                            <span className="inline-flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleVerifyTx(tx, mintForTx)}
+                                disabled={Boolean(verifyingKeys[key])}
+                                className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:border-emerald-500 hover:text-emerald-300 disabled:opacity-60"
+                              >
+                                {verifyingKeys[key]
+                                  ? "Checking RPC..."
+                                  : rec?.status === "RPC_ERROR" || rec?.status === "NOT_FOUND" || verifyErrors[key]
+                                    ? `Retry ${tx.slice(0, 6)}…`
+                                    : `Verify ${tx.slice(0, 6)}…`}
+                              </button>
+                              {verifyErrors[key] && (
+                                <span className="text-[10px] text-amber-300">{verifyErrors[key]}</span>
+                              )}
+                              {!verifyErrors[key] && rec?.status === "NOT_FOUND" && (
+                                <span className="text-[10px] text-amber-300">Not found</span>
+                              )}
+                            </span>
                           ) : (
                             <span className="text-slate-500">no trades</span>
                           )}

@@ -20,8 +20,18 @@ export async function GET() {
     try {
       const content = await fs.readFile(filePath, "utf-8");
       certificates.push(JSON.parse(content) as CoFlowCertificate);
-    } catch {
-      // Skip missing or unreadable fixture cleanly rather than crashing route
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException)?.code;
+      if (code === "ENOENT") {
+        continue;
+      }
+      return NextResponse.json(
+        {
+          error: "RECORDED_FIXTURE_CORRUPTED",
+          message: `Recorded fixture ${filename} could not be read or parsed.`,
+        },
+        { status: 500 }
+      );
     }
   }
 

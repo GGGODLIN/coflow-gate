@@ -221,7 +221,7 @@ async function main() {
     mint: "6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN",
     legUsdTarget: 75_000,
     maxBatchPenaltyBps: 100,
-    maxRefDiscountBps: 300,
+    maxRefDiscountBps: 350,
     filename: "trump-usdc-batch-collision.json",
   });
 

@@ -1,5 +1,5 @@
 export const CERTIFICATE_SCHEMA_VERSION = "1.0.0" as const;
-export const ENGINE_VERSION = "coflow-gate/1.0.0" as const;
+export const ENGINE_VERSION = "coflow-gate/1.1.0" as const;
 
 export type DecimalString = string;
 
@@ -32,6 +32,7 @@ export interface MintMetadata {
   tokenProgram: TokenProgramKind;
   transferFeeBps: number | null;
   transferFeeMaxAtomic: DecimalString | null;
+  transferFeeUnknown?: boolean;
   verifiedAtSlot: number | null;
   rpcProvider?: "solana-mainnet-rpc";
 }
@@ -233,11 +234,17 @@ export interface CoLiquidityResult {
 
 export interface RpcTradeReceipt {
   txHash: string;
+  verifiedMint?: string | null;
   cluster: "mainnet-beta";
   verifiedAt: string;
   slot: number | null;
   err: unknown;
-  status: "VERIFIED_ONCHAIN" | "SIGNATURE_ONLY" | "NOT_FOUND" | "RPC_ERROR";
+  status:
+    | "VERIFIED_ONCHAIN"
+    | "SIGNATURE_ONLY"
+    | "BALANCE_DATA_UNAVAILABLE"
+    | "NOT_FOUND"
+    | "RPC_ERROR";
   mintMatched: boolean;
   prePostBalanceCount: number;
   observedMintDeltaAtomic: DecimalString | null;

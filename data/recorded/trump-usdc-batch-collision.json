@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0.0",
-  "engineVersion": "coflow-gate/1.0.0",
+  "engineVersion": "coflow-gate/1.1.0",
   "certificateType": "BATCH_COLLISION",
   "caseId": "trump-usdc-batch-collision",
   "title": "TRUMP -> USDC Same-Slot Batch Collision",
